@@ -1,0 +1,4 @@
+﻿method,chunk_size_words,top_k,chunks_count,local_questions,document_hit_rate,document_recall,full_recall_questions,partial_recall_questions,zero_recall_questions,external_questions,external_document_hit_rate,external_document_recall,mean_retrieved_words,mean_search_time_ms,p95_search_time_ms
+e5-small,50,5,4112,22,1.0,0.9621212121212122,20,2,0,3,1.0,1.0,243.04545454545453,0.8102324999223735,0.9103202010919629
+e5-small,100,5,2084,22,1.0,0.9621212121212122,20,2,0,3,1.0,1.0,477.59090909090907,0.43536873345146887,0.5467432496516265
+e5-small,200,5,1079,22,1.0,1.0,22,0,0,3,1.0,1.0,928.1363636363636,0.22235133340776278,0.27674845005094534
