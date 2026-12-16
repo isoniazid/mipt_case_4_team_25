@@ -1,0 +1,44 @@
+# Готовые запросы к API (VS Code + REST Client, Rider, Visual Studio).
+@host = http://localhost:8000
+
+### Готовность
+GET {{host}}/health
+
+### Переиндексация папки из DATA_DIR
+POST {{host}}/index
+
+### Переиндексация другой папки (путь внутри контейнера)
+POST {{host}}/index
+Content-Type: application/json
+
+{ "data_dir": "/data/host/demo" }
+
+### Вопрос только по документам
+POST {{host}}/ask
+Content-Type: application/json
+
+{ "question": "Сколько дней длится ежегодный отпуск?", "mode": "local_only", "top_k": 5 }
+
+### Вопрос с Википедией
+POST {{host}}/ask
+Content-Type: application/json
+
+{ "question": "Какие суточные при командировке в Москву?", "mode": "local_plus_external", "top_k": 5 }
+
+### Вопрос без ответа в документах (ожидается insufficient_evidence)
+POST {{host}}/ask
+Content-Type: application/json
+
+{ "question": "Какой курс биткоина был вчера?", "mode": "local_only" }
+
+### Только поиск: baseline BM25
+POST {{host}}/search
+Content-Type: application/json
+
+{ "question": "требования к паролю", "top_k": 5, "retriever": "bm25" }
+
+### Документы и отчёт об ошибках
+GET {{host}}/api/documents
+
+###
+GET {{host}}/api/index/issues

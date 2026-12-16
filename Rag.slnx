@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="RagWebsite/ragwebsite.client/ragwebsite.client.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+  <Project Path="RagWebsite/RagWebsite.Server/RagWebsite.Server.csproj" />
+</Solution>
