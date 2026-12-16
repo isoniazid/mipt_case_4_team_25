@@ -1,0 +1,30 @@
+# Секреты: настоящий .env в репозиторий не попадает (шаблон — .env.example)
+.env
+*.env.local
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+*.suo
+
+# Node / Vite
+node_modules/
+dist/
+*.local
+
+# Данные и индекс: документы кладутся локально, индекс пересобирается
+data/documents/*
+!data/documents/.gitkeep
+data/index/
+
+# Docker
+docker/*.tar
+
+# IDE / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

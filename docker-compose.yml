@@ -1,0 +1,85 @@
+# RAG-сервис по базе знаний.
+#
+#   Запуск:      docker compose up -d --build
+#   Остановка:   docker compose down
+#   Логи:        docker compose logs -f rag
+#
+# После запуска: веб-морда http://localhost:8000, Swagger http://localhost:8000/docs
+# Все настройки — в файле .env рядом (шаблон: .env.example).
+#
+# Необязательно: локальная LLM и эмбеддинги в Ollama (без облачных ключей, но медленно на CPU):
+#   docker compose --profile ollama up -d --build
+# и в .env:  LLM_BASE_URL=http://ollama:11434/v1  LLM_MODEL=qwen2.5:3b  EMBEDDINGS_MODEL=bge-m3
+
+services:
+  rag:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: rag-kb:latest
+    container_name: rag-kb
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false        # без .env тоже запустится (без LLM, только поиск)
+    environment:
+      # Пути ВНУТРИ контейнера — не меняйте. Какую папку компьютера подключить — задаёт DOCS_PATH в .env.
+      DATA_DIR: /data/documents
+      INDEX_DIR: /data/index
+      PORT: "8000"
+      # Эти переменные можно задать и в .env, и прямо в командной строке, например:
+      #   EXTERNAL_BASE_URL=http://127.0.0.1:1 docker compose up -d        (bash)
+      #   $env:EXTERNAL_ENABLED="false"; docker compose up -d               (PowerShell)
+      # Пустое значение = значение по умолчанию сервиса.
+      EXTERNAL_ENABLED: ${EXTERNAL_ENABLED:-}
+      EXTERNAL_BASE_URL: ${EXTERNAL_BASE_URL:-}
+      EXTERNAL_TIMEOUT_SEC: ${EXTERNAL_TIMEOUT_SEC:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      EMBEDDINGS_BASE_URL: ${EMBEDDINGS_BASE_URL:-}
+      EMBEDDINGS_API_KEY: ${EMBEDDINGS_API_KEY:-}
+      EMBEDDINGS_MODEL: ${EMBEDDINGS_MODEL:-}
+      RETRIEVER: ${RETRIEVER:-}
+    ports:
+      - "${PORT:-8000}:8000"   # слева — порт на вашем компьютере
+    volumes:
+      # Папка с .docx (только чтение)
+      - ${DOCS_PATH:-./data/documents}:/data/documents:ro
+      # Вся папка data/ репозитория — чтобы переключаться между датасетами без перезапуска:
+      # POST /index {"data_dir": "/data/host/<подпапка>"}
+      - ./data:/data/host:ro
+      # Индекс хранится в томе и переживает перезапуск контейнера
+      - rag-index:/data/index
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # доступ к Ollama/LLM, запущенным на самом компьютере
+
+  # ---------- Необязательно: локальные модели (профиль ollama) ----------
+  ollama:
+    image: ollama/ollama:latest
+    container_name: rag-ollama
+    profiles: ["ollama"]
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+
+  # Однократно скачивает модели в том ollama-models и завершается
+  ollama-pull:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        sleep 3 &&
+        ollama pull ${OLLAMA_LLM_MODEL:-qwen2.5:3b} &&
+        ollama pull ${OLLAMA_EMBEDDINGS_MODEL:-bge-m3}
+    restart: "no"
+
+volumes:
+  rag-index:
+    name: rag-index
+  ollama-models:
+    name: rag-ollama-models
