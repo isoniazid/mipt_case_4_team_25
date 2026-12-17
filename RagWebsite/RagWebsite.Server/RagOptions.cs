@@ -3,50 +3,37 @@ using System.Globalization;
 namespace RagWebsite.Server;
 
 /// <summary>
-/// Все настройки сервиса. Читаются из переменных окружения (или файла .env в корне репозитория)
-/// с именами из контракта проверки: DATA_DIR, INDEX_DIR, EXTERNAL_*, PORT, LLM_*, MODELS_DIR.
-/// Значения по умолчанию — здесь, в одном месте: после freeze их не меняем.
+/// Настройки gateway. Читаются из переменных окружения (или файла .env в корне репозитория).
+/// Gateway отвечает за API по контракту, внешний источник и сборку ответа; поиск и генерация —
+/// в сервисах retrieval и generation (их переменные DATA_DIR, INDEX_DIR, LLM_*, MODELS_DIR читают они сами).
 /// </summary>
 public sealed class RagOptions
 {
     // --- Контракт ---
-    public required string DataDir { get; init; }
-    public required string IndexDir { get; init; }
     public bool ExternalEnabled { get; init; }
     public required string ExternalBaseUrl { get; init; }
     public double ExternalTimeoutSec { get; init; }
     public int Port { get; init; }
-    public string? LlmBaseUrl { get; init; }
-    public string? LlmApiKey { get; init; }
-    public string? LlmModel { get; init; }
-    public string? ModelsDir { get; init; }
 
-    // --- Эмбеддинги (OpenAI-совместимый /embeddings) ---
-    public string? EmbeddingsBaseUrl { get; init; }
-    public string? EmbeddingsApiKey { get; init; }
-    public string? EmbeddingsModel { get; init; }
-    public string EmbeddingsQueryPrefix { get; init; } = "";
-    public string EmbeddingsDocPrefix { get; init; } = "";
+    // --- Сервисы команды ---
+    /// <summary>Адрес retrieval-сервиса (участник 1).</summary>
+    public required string RetrievalUrl { get; init; }
+    /// <summary>Адрес generation-сервиса (участник 2).</summary>
+    public required string GenerationUrl { get; init; }
+    public double RetrievalTimeoutSec { get; init; } = 10;
+    /// <summary>Таймаут индексации: весь POST /index по контракту — не больше 5 минут.</summary>
+    public double RetrievalIndexTimeoutSec { get; init; } = 290;
+    /// <summary>Таймаут генерации: весь /ask по контракту — не больше 60 с.</summary>
+    public double GenerationTimeoutSec { get; init; } = 50;
 
-    // --- Поиск и генерация ---
-    public string Retriever { get; init; } = "hybrid";
-    public bool AutoIndexOnStart { get; init; } = true;
-    public int ChunkSize { get; init; } = 1000;
-    public int ChunkOverlap { get; init; } = 200;
-    /// <summary>Сколько фрагментов (чанков) отдаётся LLM как контекст.</summary>
+    // --- Сборка ответа ---
+    /// <summary>Сколько локальных фрагментов отдаётся в generation как контекст.</summary>
     public int ContextChunks { get; init; } = 6;
     /// <summary>Сколько статей внешнего источника добавлять в контекст.</summary>
     public int ExternalMaxResults { get; init; } = 2;
-    public double LlmTimeoutSec { get; init; } = 45;
-    public double LlmTemperature { get; init; } = 0;
-    public int LlmMaxTokens { get; init; } = 700;
     public bool AnswerCacheEnabled { get; init; } = true;
 
-    public bool LlmConfigured => !string.IsNullOrWhiteSpace(LlmBaseUrl) && !string.IsNullOrWhiteSpace(LlmModel);
-    public bool EmbeddingsConfigured => !string.IsNullOrWhiteSpace(EmbeddingsModel)
-                                        && !string.IsNullOrWhiteSpace(EmbeddingsBaseUrl ?? LlmBaseUrl);
-
-    public static RagOptions FromConfiguration(IConfiguration c, string contentRoot)
+    public static RagOptions FromConfiguration(IConfiguration c)
     {
         string? Str(string key) => string.IsNullOrWhiteSpace(c[key]) ? null : c[key]!.Trim();
         bool Bool(string key, bool def) => Str(key)?.ToLowerInvariant() switch
@@ -59,38 +46,21 @@ public sealed class RagOptions
         double Dbl(string key, double def) =>
             double.TryParse(Str(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : def;
 
-        // Относительные пути считаем от корня репозитория (там, где лежит .env), а не от папки запуска.
-        var baseDir = DotEnv.RepositoryRoot ?? contentRoot;
-        string PathOf(string? value, string def) => Path.GetFullPath(value ?? def, baseDir);
-
-        var embBase = Str("EMBEDDINGS_BASE_URL") ?? Str("LLM_BASE_URL");
         return new RagOptions
         {
-            DataDir = PathOf(Str("DATA_DIR"), "data/documents"),
-            IndexDir = PathOf(Str("INDEX_DIR"), "data/index"),
             ExternalEnabled = Bool("EXTERNAL_ENABLED", true),
             ExternalBaseUrl = Str("EXTERNAL_BASE_URL") ?? "https://ru.wikipedia.org/w/api.php",
             // Контракт: не более 5 секунд
             ExternalTimeoutSec = Math.Clamp(Dbl("EXTERNAL_TIMEOUT_SEC", 4), 0.5, 5),
             Port = Int("PORT", 8000),
-            LlmBaseUrl = Str("LLM_BASE_URL"),
-            LlmApiKey = Str("LLM_API_KEY"),
-            LlmModel = Str("LLM_MODEL"),
-            ModelsDir = Str("MODELS_DIR") is { } m ? PathOf(m, m) : null,
-            EmbeddingsBaseUrl = embBase,
-            EmbeddingsApiKey = Str("EMBEDDINGS_API_KEY") ?? Str("LLM_API_KEY"),
-            EmbeddingsModel = Str("EMBEDDINGS_MODEL"),
-            EmbeddingsQueryPrefix = c["EMBEDDINGS_QUERY_PREFIX"] ?? "",
-            EmbeddingsDocPrefix = c["EMBEDDINGS_DOC_PREFIX"] ?? "",
-            Retriever = (Str("RETRIEVER") ?? "hybrid").ToLowerInvariant(),
-            AutoIndexOnStart = Bool("AUTO_INDEX_ON_START", true),
-            ChunkSize = Int("CHUNK_SIZE", 1000),
-            ChunkOverlap = Int("CHUNK_OVERLAP", 200),
+            // Локально (без Docker) сервисы слушают 8001 и 8002; в docker-compose адреса заданы явно
+            RetrievalUrl = (Str("RETRIEVAL_URL") ?? "http://localhost:8001").TrimEnd('/'),
+            GenerationUrl = (Str("GENERATION_URL") ?? "http://localhost:8002").TrimEnd('/'),
+            RetrievalTimeoutSec = Dbl("RETRIEVAL_TIMEOUT_SEC", 10),
+            RetrievalIndexTimeoutSec = Dbl("RETRIEVAL_INDEX_TIMEOUT_SEC", 290),
+            GenerationTimeoutSec = Dbl("GENERATION_TIMEOUT_SEC", 50),
             ContextChunks = Int("CONTEXT_CHUNKS", 6),
             ExternalMaxResults = Int("EXTERNAL_MAX_RESULTS", 2),
-            LlmTimeoutSec = Dbl("LLM_TIMEOUT_SEC", 45),
-            LlmTemperature = Dbl("LLM_TEMPERATURE", 0),
-            LlmMaxTokens = Int("LLM_MAX_TOKENS", 700),
             AnswerCacheEnabled = Bool("ANSWER_CACHE", true),
         };
     }

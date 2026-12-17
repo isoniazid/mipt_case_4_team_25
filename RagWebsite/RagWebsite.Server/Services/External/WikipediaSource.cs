@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
 using RagWebsite.Server.Models;
-using RagWebsite.Server.Services.Retrieval;
 
 namespace RagWebsite.Server.Services.External;
 
@@ -22,7 +21,7 @@ public sealed class WikipediaSource(HttpClient http, RagOptions options, ILogger
         if (!options.ExternalEnabled)
             return new ExternalSearchResult(ExternalStatuses.Disabled, [], "EXTERNAL_ENABLED=false");
 
-        var query = TextAnalyzer.KeywordQuery(question);
+        var query = KeywordQueryBuilder.Build(question);
         if (query.Length == 0)
             return new ExternalSearchResult(ExternalStatuses.Ok, [], "в вопросе нет ключевых слов");
 

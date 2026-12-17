@@ -21,7 +21,7 @@ function HealthBadge({ health, error }: { health: Health | null; error: boolean 
     if (health.indexing_in_progress) return <Badge colorPalette="orange">индексация…</Badge>;
     if (!health.index_ready) return <Badge colorPalette="orange">индекс не построен</Badge>;
     return (
-        <Badge colorPalette="green" title={health.data_dir ?? ''}>
+        <Badge colorPalette="green">
             {health.documents_indexed} док. · {health.chunks_indexed} фрагм.
         </Badge>
     );
@@ -91,7 +91,7 @@ function App() {
                             <LuMessageSquareText /> Вопрос
                         </Tabs.Trigger>
                         <Tabs.Trigger value="index">
-                            <LuDatabase /> Индекс и документы
+                            <LuDatabase /> Индекс
                         </Tabs.Trigger>
                     </Tabs.List>
                     <Tabs.Content value="ask">

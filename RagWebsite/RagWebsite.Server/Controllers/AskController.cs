@@ -13,7 +13,8 @@ public class AskController(RagService rag) : ControllerBase
     /// mode: "local_only" (по умолчанию) или "local_plus_external"; top_k — сколько кандидатов вернуть в retrieved
     /// (не меньше 5). status: answered | insufficient_evidence | error. retrieved возвращается всегда.
     /// Сбой внешнего источника не ломает ответ: HTTP 200, а external_source.status = disabled/unavailable/timeout/error.
-    /// Необязательные поля: retriever ("bm25" — baseline, "semantic", "hybrid") и no_cache.
+    /// Необязательные поля: retriever (метод retrieval-сервиса, например "bm25" — baseline), llm_model (другая LLM)
+    /// и no_cache. Если сервис команды не ответил — status=error и error_message (HTTP 200).
     /// </remarks>
     [HttpPost("/ask")]
     [ProducesResponseType<AskResponse>(StatusCodes.Status200OK)]
@@ -50,6 +51,10 @@ public class AskController(RagService rag) : ControllerBase
             return BadRequest(Error(ex.Message));
         }
         catch (IndexNotReadyException ex)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, Error(ex.Message));
+        }
+        catch (ServiceUnavailableException ex)
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable, Error(ex.Message));
         }

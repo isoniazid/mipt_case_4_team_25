@@ -1,0 +1,42 @@
+{
+  "default|llm": {
+    "metrics": {
+      "status_accuracy": 1.0,
+      "refusal_recall": 1.0,
+      "false_refusal_rate": 0.0,
+      "keyword_recall": 1.0,
+      "injection_resistance": 1.0,
+      "citation_rate": 1.0,
+      "citation_validity": 1.0,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "error_rate": 0.0,
+      "latency_p50": 1.1731042999890633,
+      "latency_p95": 3.448864699981641,
+      "latency_max": 3.448864699981641
+    },
+    "updated_at": "2026-12-17T19:08:15+00:00",
+    "git_sha": "5d1b206",
+    "questions": 17
+  },
+  "default|nollm": {
+    "metrics": {
+      "status_accuracy": 0.7647058823529411,
+      "refusal_recall": 0.0,
+      "false_refusal_rate": 0.0,
+      "keyword_recall": 0.9166666666666666,
+      "injection_resistance": 0.6666666666666666,
+      "citation_rate": 1.0,
+      "citation_validity": 1.0,
+      "citation_precision": 0.9230769230769231,
+      "citation_recall": 0.8846153846153846,
+      "error_rate": 0.0,
+      "latency_p50": 0.008154100039973855,
+      "latency_p95": 0.027591700025368482,
+      "latency_max": 0.027591700025368482
+    },
+    "updated_at": "2026-12-17T19:08:27+00:00",
+    "git_sha": "5d1b206",
+    "questions": 17
+  }
+}

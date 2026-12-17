@@ -37,8 +37,5 @@ Content-Type: application/json
 
 { "question": "требования к паролю", "top_k": 5, "retriever": "bm25" }
 
-### Документы и отчёт об ошибках
-GET {{host}}/api/documents
-
-###
+### Отчёт об ошибках последней индексации
 GET {{host}}/api/index/issues

@@ -44,14 +44,30 @@ public record HealthResponse(
     // Дополнительные поля (контракт их допускает)
     int ChunksIndexed,
     bool IndexingInProgress,
-    string? DataDir,
-    DateTimeOffset? IndexedAt,
-    string Retriever,
+    string? Retriever,
     bool LlmConfigured,
     string? LlmModel,
-    bool EmbeddingsConfigured,
-    bool EmbeddingsInIndex,
-    string Version);
+    string Version,
+    HealthComponents Components);
+
+/// <summary>Состояние сервисов команды.</summary>
+public record HealthComponents(ComponentHealth Retrieval, ComponentHealth Generation);
+
+/// <param name="Status">ok | unavailable</param>
+public record ComponentHealth(
+    string Status,
+    string Url,
+    string? Engine = null,
+    string? Version = null,
+    bool? IndexReady = null,
+    int? DocumentsIndexed = null,
+    int? ChunksIndexed = null,
+    bool? IndexingInProgress = null,
+    IReadOnlyList<string>? Methods = null,
+    string? DefaultMethod = null,
+    bool? LlmConfigured = null,
+    string? Model = null,
+    string? Message = null);
 
 // ---------- POST /index ----------
 
@@ -67,8 +83,6 @@ public record IndexResponse(
     double ElapsedSec,
     // Дополнительные поля
     string? DataDir,
-    int FilesFound,
-    bool EmbeddingsBuilt,
     IReadOnlyList<DocumentIssue> Issues,
     string? ErrorMessage);
 
@@ -78,9 +92,11 @@ public record IndexResponse(
 /// <param name="Question">Вопрос пользователя.</param>
 /// <param name="Mode">"local_only" (по умолчанию) или "local_plus_external".</param>
 /// <param name="TopK">Сколько кандидатов вернуть в retrieved (по умолчанию 5, не меньше 5).</param>
-/// <param name="Retriever">Необязательно: "bm25" | "semantic" | "hybrid" — переопределить поиск (для сравнения с baseline).</param>
+/// <param name="Retriever">Необязательно: метод поиска retrieval-сервиса (GET /health → components.retrieval.methods),
+/// например "bm25" (baseline) или "semantic".</param>
 /// <param name="NoCache">Необязательно: true — не брать ответ из кэша.</param>
-public record AskRequest(string? Question, string? Mode, int? TopK, string? Retriever, bool? NoCache);
+/// <param name="LlmModel">Необязательно: другая LLM для этого запроса (эксперименты с комбинациями «поиск × LLM»).</param>
+public record AskRequest(string? Question, string? Mode, int? TopK, string? Retriever, bool? NoCache, string? LlmModel = null);
 
 public record SourceItem(string DocId, string SourceType, string Excerpt, string? Url, string? Title);
 
@@ -101,12 +117,8 @@ public record AskResponse(
     long LatencyMs,
     bool Cached);
 
-// ---------- POST /search (дополнительно: только поиск, без LLM) ----------
+// ---------- POST /search (дополнительно: только поиск, без генерации) ----------
 
 public record SearchRequest(string? Question, int? TopK, string? Retriever);
 
 public record SearchResponse(string Retriever, IReadOnlyList<RetrievedItem> Retrieved, long LatencyMs);
-
-// ---------- GET /api/documents ----------
-
-public record DocumentSummary(string DocId, string Title, string File, int Chunks, int Characters);

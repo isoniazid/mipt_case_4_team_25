@@ -18,6 +18,17 @@ dist/
 data/documents/*
 !data/documents/.gitkeep
 data/index/
+data/index-retrieval/
+# Настоящие датасеты (Dataset A/B) кладём сюда — в git они не попадают
+data/datasets/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+eval-report.md
+eval-results.json
 
 # Docker
 docker/*.tar

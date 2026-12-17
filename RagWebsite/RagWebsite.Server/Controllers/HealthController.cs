@@ -1,34 +1,38 @@
 using Microsoft.AspNetCore.Mvc;
 using RagWebsite.Server.Models;
-using RagWebsite.Server.Services.Indexing;
-using RagWebsite.Server.Services.Retrieval;
+using RagWebsite.Server.Services.Remote;
 
 namespace RagWebsite.Server.Controllers;
 
 [ApiController]
 [Tags("Контракт проверки")]
-public class HealthController(IndexStore store, Retriever retriever, RagOptions options) : ControllerBase
+public class HealthController(RetrievalServiceClient retrievalService, GenerationServiceClient generationService, RagOptions options)
+    : ControllerBase
 {
     /// <summary>Готовность сервиса: построен ли индекс, сколько документов, включён ли внешний источник.</summary>
-    /// <remarks>Всегда 200, пока процесс жив. Индекс может быть ещё не готов (index_ready=false) — тогда вызовите POST /index.</remarks>
+    /// <remarks>
+    /// Всегда 200, пока gateway жив. index_ready и documents_indexed — из retrieval-сервиса; если он недоступен,
+    /// index_ready=false. components — состояние retrieval- и generation-сервисов (ok / unavailable).
+    /// </remarks>
     [HttpGet("/health")]
-    public HealthResponse Get()
+    public async Task<HealthResponse> Get(CancellationToken ct)
     {
-        var index = store.Current;
+        var retrievalTask = retrievalService.CheckAsync(ct);
+        var generationTask = generationService.CheckAsync(ct);
+        var retrieval = await retrievalTask;
+        var generation = await generationTask;
+
         return new HealthResponse(
             Status: "ok",
-            IndexReady: index is not null,
-            DocumentsIndexed: index?.Snapshot.Documents.Count ?? 0,
+            IndexReady: retrieval.IndexReady == true,
+            DocumentsIndexed: retrieval.DocumentsIndexed ?? 0,
             ExternalEnabled: options.ExternalEnabled,
-            ChunksIndexed: index?.Snapshot.Chunks.Count ?? 0,
-            IndexingInProgress: store.IsIndexing,
-            DataDir: index?.Snapshot.DataDir ?? options.DataDir,
-            IndexedAt: index?.Snapshot.BuiltAt,
-            Retriever: retriever.DefaultKind,
-            LlmConfigured: options.LlmConfigured,
-            LlmModel: options.LlmConfigured ? options.LlmModel : null,
-            EmbeddingsConfigured: options.EmbeddingsConfigured,
-            EmbeddingsInIndex: index?.Snapshot.HasEmbeddings ?? false,
-            Version: AppInfo.Version);
+            ChunksIndexed: retrieval.ChunksIndexed ?? 0,
+            IndexingInProgress: retrieval.IndexingInProgress == true,
+            Retriever: retrieval.DefaultMethod,
+            LlmConfigured: generation.LlmConfigured == true,
+            LlmModel: generation.Model,
+            Version: AppInfo.Version,
+            Components: new HealthComponents(retrieval, generation));
     }
 }

@@ -2,9 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using RagWebsite.Server.Models;
 using RagWebsite.Server.Services.External;
-using RagWebsite.Server.Services.Generation;
-using RagWebsite.Server.Services.Indexing;
-using RagWebsite.Server.Services.Retrieval;
+using RagWebsite.Server.Services.Remote;
 
 namespace RagWebsite.Server.Services;
 
@@ -12,18 +10,22 @@ namespace RagWebsite.Server.Services;
 public sealed class BadRequestException(string message) : Exception(message);
 
 /// <summary>Индекс ещё не готов (HTTP 503).</summary>
-public sealed class IndexNotReadyException() : Exception("Индекс ещё не построен: вызовите POST /index (или дождитесь окончания индексации при старте).");
+public sealed class IndexNotReadyException(string? message = null)
+    : Exception(message ?? "Индекс ещё не построен: вызовите POST /index (или дождитесь окончания индексации при старте).");
+
+/// <summary>Сервис команды не ответил при запросе, где без него ничего не сделать (HTTP 503).</summary>
+public sealed class ServiceUnavailableException(string message) : Exception(message);
 
 /// <summary>
-/// Конвейер ответа на вопрос: поиск по локальному индексу и (в режиме local_plus_external)
-/// параллельный запрос к внешнему источнику → контекст → генерация ответа с источниками.
-/// Сбой внешнего источника не влияет на локальную часть: он только меняет external_source.status.
+/// Конвейер /ask: поиск в retrieval-сервисе и (в режиме local_plus_external) параллельно — во внешнем
+/// источнике → контекст → generation-сервис → ответ с источниками.
+/// Сбой внешнего источника меняет только external_source.status. Сбой сервиса команды — status=error
+/// (HTTP 200, retrieved сохраняется, если поиск успел отработать).
 /// </summary>
 public sealed class RagService(
-    IndexStore store,
-    Retriever retriever,
     IExternalSource external,
-    AnswerGenerator generator,
+    RetrievalServiceClient retrievalService,
+    GenerationServiceClient generationService,
     RagOptions options,
     ILogger<RagService> logger)
 {
@@ -32,6 +34,16 @@ public sealed class RagService(
     private const int CacheCapacity = 2000;
 
     private readonly ConcurrentDictionary<string, AskResponse> _cache = new();
+
+    /// <summary>Найденный фрагмент.</summary>
+    private sealed record Candidate(string DocId, string? Title, string Section, string Text, double Score);
+
+    /// <param name="Chunks">Фрагменты по убыванию релевантности (из них собирается контекст).</param>
+    /// <param name="TopDocuments">Лучший фрагмент каждого документа — это retrieved.</param>
+    private sealed record LocalRetrieval(string Method, IReadOnlyList<Candidate> Chunks, IReadOnlyList<Candidate> TopDocuments);
+
+    /// <summary>После переиндексации старые ответы из кэша недействительны.</summary>
+    public void ClearCache() => _cache.Clear();
 
     public async Task<AskResponse> AskAsync(AskRequest request, CancellationToken ct)
     {
@@ -45,14 +57,11 @@ public sealed class RagService(
         if (mode is not (AskModes.LocalOnly or AskModes.LocalPlusExternal))
             throw new BadRequestException($"Неизвестный mode «{request.Mode}». Допустимо: local_only, local_plus_external.");
 
-        if (request.Retriever is { Length: > 0 } r && !RetrieverKinds.IsKnown(r.ToLowerInvariant()))
-            throw new BadRequestException($"Неизвестный retriever «{r}». Допустимо: bm25, semantic, hybrid.");
-
+        var method = string.IsNullOrWhiteSpace(request.Retriever) ? null : request.Retriever.Trim().ToLowerInvariant();
+        var llmModel = string.IsNullOrWhiteSpace(request.LlmModel) ? null : request.LlmModel.Trim();
         var topK = Math.Clamp(request.TopK ?? 5, 1, MaxTopK);
-        var index = store.Current ?? throw new IndexNotReadyException();
 
-        var cacheKey = string.Join('|', index.Version, mode, request.Retriever?.ToLowerInvariant() ?? retriever.DefaultKind,
-            topK, options.ExternalEnabled, Normalize(question));
+        var cacheKey = string.Join('|', mode, method ?? "default", llmModel ?? "default", topK, options.ExternalEnabled, Normalize(question));
         if (options.AnswerCacheEnabled && request.NoCache != true && _cache.TryGetValue(cacheKey, out var cached))
             return cached with { LatencyMs = watch.ElapsedMilliseconds, Cached = true };
 
@@ -61,42 +70,35 @@ public sealed class RagService(
             ? external.SearchAsync(question, ct)
             : Task.FromResult(new ExternalSearchResult(ExternalStatuses.Disabled, [], "mode=local_only"));
 
-        var retrieval = await retriever.SearchAsync(question, Math.Max(topK, MinRetrieved), request.Retriever?.ToLowerInvariant(), ct);
+        LocalRetrieval retrieval;
+        try
+        {
+            retrieval = await RetrieveAsync(question, Math.Max(topK, MinRetrieved), method, ct);
+        }
+        catch (ServiceUnavailableException ex)
+        {
+            var ext = await externalTask;
+            logger.LogError("Поиск недоступен: {Error}", ex.Message);
+            return new AskResponse(AskStatuses.Error, "", [], BuildRetrieved([], ext), ExternalInfo(ext, []),
+                ex.Message, "unavailable", "", watch.ElapsedMilliseconds, false);
+        }
         var externalResult = await externalTask;
 
-        // Контекст: лучшие локальные фрагменты + статьи внешнего источника
+        // Контекст: лучшие локальные фрагменты (если поиск хоть что-то нашёл) + статьи внешнего источника
         var fragments = new List<ContextFragment>();
-        var hasLocalEvidence = retrieval.MaxBm25 > 0 || retrieval.MaxCosine is > 0.2;
-        if (hasLocalEvidence)
+        if (retrieval.Chunks.Count > 0 && retrieval.Chunks[0].Score > 0)
         {
             foreach (var c in retrieval.Chunks.Take(options.ContextChunks))
-            {
-                var title = index.Documents.GetValueOrDefault(c.Chunk.DocId)?.Title ?? c.Chunk.DocId;
-                fragments.Add(new ContextFragment(fragments.Count + 1, c.Chunk.DocId, SourceTypes.Local, title, c.Chunk.Section, c.Chunk.Text, null));
-            }
+                fragments.Add(new ContextFragment(fragments.Count + 1, c.DocId, SourceTypes.Local, c.Title ?? c.DocId, c.Section, c.Text, null));
         }
         foreach (var doc in externalResult.Documents.Take(options.ExternalMaxResults))
             fragments.Add(new ContextFragment(fragments.Count + 1, doc.Title, SourceTypes.External, doc.Title, "", doc.Text, doc.Url));
 
-        var retrieved = BuildRetrieved(retrieval, externalResult, topK, index);
-        var externalInfo = new ExternalSourceInfo(
-            Used: externalResult.Status == ExternalStatuses.Ok && fragments.Any(f => f.SourceType == SourceTypes.External),
-            Status: externalResult.Status,
-            Message: externalResult.Message);
-
-        AskResponse response;
-        try
-        {
-            var answer = await generator.GenerateAsync(question, fragments, ct);
-            response = new AskResponse(answer.Status, answer.Answer, answer.Sources, retrieved, externalInfo,
-                null, retrieval.RetrieverUsed, answer.Generator, watch.ElapsedMilliseconds, false);
-        }
-        catch (LlmException ex)
-        {
-            logger.LogError("Ошибка LLM: {Error}", ex.Message);
-            response = new AskResponse(AskStatuses.Error, "", [], retrieved, externalInfo,
-                ex.Message, retrieval.RetrieverUsed, "llm:error", watch.ElapsedMilliseconds, false);
-        }
+        var retrieved = BuildRetrieved(retrieval.TopDocuments, externalResult);
+        var externalInfo = ExternalInfo(externalResult, fragments);
+        var g = await GenerateAsync(question, fragments, llmModel, ct);
+        var response = new AskResponse(g.Status, g.Answer, g.Sources, retrieved, externalInfo, g.Error,
+            retrieval.Method, g.Generator, watch.ElapsedMilliseconds, false);
 
         // В кэш — только «чистые» ответы, без технических сбоев
         if (options.AnswerCacheEnabled && response.Status != AskStatuses.Error
@@ -106,8 +108,8 @@ public sealed class RagService(
             _cache[cacheKey] = response;
         }
 
-        logger.LogInformation("ask mode={Mode} retriever={Retriever} status={Status} external={External} sources={Sources} {Ms} мс",
-            mode, retrieval.RetrieverUsed, response.Status, externalInfo.Status, response.Sources.Count, response.LatencyMs);
+        logger.LogInformation("ask mode={Mode} retriever={Retriever} generator={Generator} status={Status} external={External} sources={Sources} {Ms} мс",
+            mode, retrieval.Method, response.Generator, response.Status, externalInfo.Status, response.Sources.Count, response.LatencyMs);
         return response;
     }
 
@@ -116,25 +118,83 @@ public sealed class RagService(
         var watch = Stopwatch.StartNew();
         var question = request.Question?.Trim() ?? "";
         if (question.Length == 0) throw new BadRequestException("Поле question обязательно.");
-        if (request.Retriever is { Length: > 0 } r && !RetrieverKinds.IsKnown(r.ToLowerInvariant()))
-            throw new BadRequestException($"Неизвестный retriever «{r}». Допустимо: bm25, semantic, hybrid.");
-
-        var index = store.Current ?? throw new IndexNotReadyException();
+        var method = string.IsNullOrWhiteSpace(request.Retriever) ? null : request.Retriever.Trim().ToLowerInvariant();
         var topK = Math.Clamp(request.TopK ?? 5, 1, MaxTopK);
-        var retrieval = await retriever.SearchAsync(question, topK, request.Retriever?.ToLowerInvariant(), ct);
+
+        var retrieval = await RetrieveAsync(question, topK, method, ct);
         var empty = new ExternalSearchResult(ExternalStatuses.Disabled, []);
-        return new SearchResponse(retrieval.RetrieverUsed, BuildRetrieved(retrieval, empty, topK, index), watch.ElapsedMilliseconds);
+        return new SearchResponse(retrieval.Method, BuildRetrieved(retrieval.TopDocuments, empty), watch.ElapsedMilliseconds);
     }
 
-    /// <summary>retrieved: лучший фрагмент каждого локального документа (doc_id уникальны), затем внешние статьи.</summary>
-    private static List<RetrievedItem> BuildRetrieved(RetrievalResult retrieval, ExternalSearchResult externalResult, int topK, LoadedIndex index)
+    private async Task<LocalRetrieval> RetrieveAsync(string question, int topDocs, string? method, CancellationToken ct)
     {
-        var items = retrieval.TopDocuments
-            .Select((c, i) => new RetrievedItem(c.Chunk.DocId, SourceTypes.Local, i + 1, c.Score,
-                AnswerGenerator.Excerpt(c.Chunk.Text, 700), null, index.Documents.GetValueOrDefault(c.Chunk.DocId)?.Title))
+        try
+        {
+            // Сервис возвращает чанки; берём с запасом, чтобы набрать topDocs разных документов
+            var depth = Math.Min(Math.Max(topDocs * 4, options.ContextChunks), 200);
+            var r = await retrievalService.SearchAsync(question, depth, method, ct);
+            var chunks = r.Results.OrderBy(x => x.Rank)
+                .Select(x => new Candidate(x.DocId, x.Title, x.Section ?? "", x.Text, x.Score)).ToList();
+            var top = chunks.GroupBy(c => c.DocId).Select(g => g.First()).Take(topDocs).ToList();
+            return new LocalRetrieval(r.Method, chunks, top);
+        }
+        catch (RemoteServiceException ex) when (ex.StatusCode == StatusCodes.Status400BadRequest)
+        {
+            throw new BadRequestException(ex.Message);
+        }
+        catch (RemoteServiceException ex) when (ex.StatusCode == StatusCodes.Status503ServiceUnavailable)
+        {
+            throw new IndexNotReadyException(ex.Message);
+        }
+        catch (RemoteServiceException ex)
+        {
+            throw new ServiceUnavailableException(ex.Message);
+        }
+    }
+
+    private sealed record Generated(string Status, string Answer, IReadOnlyList<SourceItem> Sources, string Generator, string? Error);
+
+    private async Task<Generated> GenerateAsync(string question, List<ContextFragment> fragments, string? llmModel, CancellationToken ct)
+    {
+        try
+        {
+            var request = fragments.Select(f => new RemoteFragment(f.Number, f.SourceType, f.DocId, f.Title,
+                f.Section.Length > 0 ? f.Section : null, f.Text, f.Url)).ToList();
+            var r = await generationService.GenerateAsync(question, request, llmModel, ct);
+            var generator = r.Model ?? "?";
+            switch (r.Status)
+            {
+                case AskStatuses.Answered:
+                    var (answer, sources) = AnswerAssembler.Assemble(r.Answer ?? "", r.Citations ?? [], fragments);
+                    return new Generated(AskStatuses.Answered, answer, sources, generator, null);
+                case AskStatuses.InsufficientEvidence:
+                    return new Generated(AskStatuses.InsufficientEvidence,
+                        string.IsNullOrWhiteSpace(r.Answer) ? AnswerAssembler.RefusalText : r.Answer, [], generator, null);
+                default:
+                    logger.LogError("Generation-сервис вернул ошибку: {Error}", r.ErrorMessage);
+                    return new Generated(AskStatuses.Error, "", [], generator, r.ErrorMessage ?? "generation-сервис вернул status=error");
+            }
+        }
+        catch (RemoteServiceException ex)
+        {
+            logger.LogError("Generation-сервис: {Error}", ex.Message);
+            return new Generated(AskStatuses.Error, "", [], "unavailable", ex.Message);
+        }
+    }
+
+    private static ExternalSourceInfo ExternalInfo(ExternalSearchResult result, List<ContextFragment> fragments) => new(
+        Used: result.Status == ExternalStatuses.Ok && fragments.Any(f => f.SourceType == SourceTypes.External),
+        Status: result.Status,
+        Message: result.Message);
+
+    /// <summary>retrieved: лучший фрагмент каждого локального документа (doc_id уникальны), затем внешние статьи.</summary>
+    private static List<RetrievedItem> BuildRetrieved(IReadOnlyList<Candidate> topDocuments, ExternalSearchResult externalResult)
+    {
+        var items = topDocuments
+            .Select((c, i) => new RetrievedItem(c.DocId, SourceTypes.Local, i + 1, c.Score, AnswerAssembler.Excerpt(c.Text, 700), null, c.Title))
             .ToList();
         foreach (var doc in externalResult.Documents)
-            items.Add(new RetrievedItem(doc.Title, SourceTypes.External, items.Count + 1, 0, AnswerGenerator.Excerpt(doc.Text, 700), doc.Url, doc.Title));
+            items.Add(new RetrievedItem(doc.Title, SourceTypes.External, items.Count + 1, 0, AnswerAssembler.Excerpt(doc.Text, 700), doc.Url, doc.Title));
         return items;
     }
 

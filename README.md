@@ -7,11 +7,31 @@
 (`insufficient_evidence`). Умеет подключать Википедию и продолжает работать, когда она недоступна.
 Набор документов меняется **только путём к папке** — код трогать не нужно.
 
-- **Бекенд:** .NET 10 (ASP.NET Core) — API по контракту проверки: `GET /health`, `POST /index`, `POST /ask`.
-- **Веб-морда:** React + Vite + Chakra UI (собирается в тот же контейнер).
+- **Gateway:** .NET 10 (ASP.NET Core) — API по контракту проверки: `GET /health`, `POST /index`, `POST /ask`.
+- **Retrieval-сервис** (Python, участник 1) — чтение `.docx`, индекс и поиск;
+  **generation-сервис** (Python, участник 2) — LLM, ответ со ссылками и отказы. Gateway собирает их в один API.
+- **Фронтенд:** React + Vite + Chakra UI (собирается в контейнер gateway).
 - **Swagger:** `/docs` — там можно потыкать все методы руками.
-- **LLM и эмбеддинги:** любой OpenAI-совместимый API (OpenAI, OpenRouter, шлюз организатора, Ollama, vLLM).
+- **LLM:** любой OpenAI-совместимый API (ProxyAPI, OpenAI, OpenRouter, шлюз организатора, Ollama, vLLM).
   Без LLM сервис тоже работает — вместо сгенерированного ответа показывает самый релевантный фрагмент.
+
+---
+
+## Для команды: кто где пишет код
+
+| Участник | Зона | Где код | Гайд |
+|---|---|---|---|
+| 1 | Данные, индексация, поиск | `services/retrieval` | [services/retrieval/README.md](services/retrieval/README.md) |
+| 2 | LLM, промпты, цитаты, отказы | `services/generation` | [services/generation/README.md](services/generation/README.md) |
+| 3 | Gateway, API, внешний источник, Docker, CI/CD | `RagWebsite/`, `docker/`, `.github/` | этот README, [docs/CI.md](docs/CI.md) |
+| 4 | Интеграционные тесты, метрики, комбинации «поиск × LLM» | `tests/integration`, `eval/` | [eval/README.md](eval/README.md), [tests/integration/README.md](tests/integration/README.md) |
+
+- Контракты между сервисами: [contracts/](contracts/README.md).
+- Работаем в своих ветках → Pull Request в `main` → после мержа CI сам прогонит тесты и метрики
+  и покажет отчёт «стало лучше или хуже» ([docs/CI.md](docs/CI.md)).
+- Стало лучше или хуже — одной командой: `python eval/run_eval.py` (стек должен быть поднят).
+  Метрики считаются по этапам: `retrieval` (участник 1), `generation` (участник 2), `e2e` (участник 4);
+  свои метрики каждый пишет в `eval/suites/<свой этап>/` — [eval/README.md](eval/README.md).
 
 ---
 
@@ -98,7 +118,7 @@ docker compose up -d --build
 
 ### Шаг 5. Проверьте
 
-- Откройте **http://localhost:8000** — веб-морда.
+- Откройте **http://localhost:8000** — фронтенд.
 - Откройте **http://localhost:8000/docs** — Swagger со всеми методами.
 - Или в терминале:
 
@@ -110,17 +130,17 @@ docker compose up -d --build
 
 При первом старте сервис **сам** проиндексирует `data/documents` (если индекса ещё нет).
 Если `index_ready` = `false` — подождите несколько секунд или нажмите «Переиндексировать»
-на вкладке «Индекс и документы» (или вызовите `POST /index`, см. [раздел 4](#4-api-для-тестов-как-дёргать-сервис)).
+на вкладке «Индекс» (или вызовите `POST /index`, см. [раздел 4](#4-api-для-тестов-как-дёргать-сервис)).
 
 ### Полезные команды
 
 | Что сделать | Команда |
 |---|---|
-| Посмотреть логи | `docker compose logs -f rag` (выход — Ctrl+C) |
+| Посмотреть логи | `docker compose logs -f` (все сервисы) или `docker compose logs -f retrieval` (выход — Ctrl+C) |
 | Остановить | `docker compose down` |
 | Перезапустить после правки `.env` | `docker compose up -d` |
 | Пересобрать после изменения кода (`git pull`) | `docker compose up -d --build` |
-| Удалить сохранённый индекс | `docker compose down` → `docker volume rm rag-index` |
+| Удалить сохранённый индекс | `docker compose down` → `docker volume rm rag-retrieval-index` |
 | Статус контейнера | `docker compose ps` (колонка STATUS: `healthy` — всё ок) |
 
 ---
@@ -156,33 +176,23 @@ LLM_MODEL=gpt-4o-mini
 docker compose --profile ollama up -d --build
 ```
 
-Поднимется контейнер Ollama и один раз скачает модели `qwen2.5:3b` (~2 ГБ) и `bge-m3` (~1.2 ГБ, эмбеддинги).
+Поднимется контейнер Ollama и один раз скачает модель `qwen2.5:3b` (~2 ГБ).
 Следить за скачиванием: `docker compose logs -f ollama-pull`. В `.env`:
 
 ```ini
 LLM_BASE_URL=http://ollama:11434/v1
 LLM_API_KEY=
 LLM_MODEL=qwen2.5:3b
-EMBEDDINGS_MODEL=bge-m3
 ```
 
-затем `docker compose --profile ollama up -d` и переиндексация (`POST /index`).
+затем `docker compose --profile ollama up -d`.
 На CPU маленькая модель отвечает 10–40 секунд; если не укладывается в лимит 60 с — используйте облачный API.
 
-### Эмбеддинги (семантический / гибридный поиск) — необязательно
+### Семантический поиск
 
-По умолчанию работает лексический поиск **BM25** (это и есть baseline из ТЗ). Чтобы включить семантический
-и гибридный (BM25 + эмбеддинги, слияние RRF), укажите модель эмбеддингов:
-
-```ini
-EMBEDDINGS_MODEL=text-embedding-3-small    # OpenAI; для Ollama — bge-m3
-# Если эмбеддинги у другого провайдера, чем LLM:
-# EMBEDDINGS_BASE_URL=...
-# EMBEDDINGS_API_KEY=...
-```
-
-После этого **обязательно переиндексируйте** (`POST /index`): векторы считаются при индексации.
-В `GET /health` появится `"embeddings_in_index": true`.
+Семантический поиск (E5) — зона участника 1, он живёт в retrieval-сервисе: как включить, написано
+в [services/retrieval/README.md](services/retrieval/README.md). Методы, которые сервис умеет, видны
+в `GET /health` → `components.retrieval.methods`, выбрать метод на запрос — поле `retriever` в `/ask`.
 
 ---
 
@@ -191,7 +201,7 @@ EMBEDDINGS_MODEL=text-embedding-3-small    # OpenAI; для Ollama — bge-m3
 Код и промпты при смене датасета не меняются — только путь к папке. Три способа:
 
 **Способ 1 — положить файлы в `data/documents`** и переиндексировать:
-в морде кнопка «Переиндексировать» или `POST /index` без тела.
+во фронтенде кнопка «Переиндексировать» или `POST /index` без тела.
 
 **Способ 2 — указать другую папку компьютера** в `.env`:
 
@@ -212,10 +222,7 @@ POST /index
 
 Ответ `POST /index` содержит `documents_indexed`, `chunks_indexed`, `elapsed_sec` и **`issues` — отчёт об ошибках
 в документах** (битые файлы, пустые документы, неподдерживаемые форматы, повторяющиеся `doc_id`).
-Тот же отчёт сохраняется в `INDEX_DIR/index_report.json` и виден на вкладке «Индекс и документы».
-
-Если рядом с документами (или уровнем выше) лежит `manifest.jsonl` со строками `{"id": "A-HR-001", "title": "..."}` —
-названия документов берутся из него.
+Отчёт последней индексации виден на вкладке «Индекс» и в `GET /api/index/issues`.
 
 ---
 
@@ -230,8 +237,6 @@ POST /index
 | `POST` | `/index` | Полная переиндексация. Тело необязательно: `{"data_dir": "..."}` |
 | `POST` | `/ask` | Вопрос → ответ с источниками |
 | `POST` | `/search` | *Доп.:* только поиск без LLM — быстро считать HitRate@k / Recall@k |
-| `GET` | `/api/documents` | *Доп.:* список проиндексированных документов |
-| `GET` | `/api/documents/{doc_id}/chunks` | *Доп.:* как документ разбит на фрагменты |
 | `GET` | `/api/index/issues` | *Доп.:* отчёт о проблемных файлах последней индексации |
 | `GET` | `/openapi/v1.json` | OpenAPI-схема (для генерации клиентов) |
 
@@ -249,7 +254,8 @@ POST /index
 
 - `mode`: `local_only` (по умолчанию) — только документы; `local_plus_external` — документы + Википедия.
 - `top_k`: сколько кандидатов вернуть в `retrieved` (по умолчанию 5; возвращается не меньше 5).
-- *Необязательно:* `retriever`: `bm25` (baseline) | `semantic` | `hybrid` — для сравнения с baseline;
+- *Необязательно:* `retriever` — метод поиска retrieval-сервиса (`bm25` — baseline, `semantic`, …;
+  список — `GET /health` → `components.retrieval.methods`); `llm_model` — другая LLM на этот запрос;
   `no_cache`: `true` — не брать ответ из кэша.
 
 Ответ (сокращённо):
@@ -267,17 +273,18 @@ POST /index
   "external_source": {"used": false, "status": "disabled", "message": "mode=local_only"},
   "error_message": null,
   "retriever": "bm25",
-  "generator": "llm:gpt-4o-mini",
+  "generator": "openai/gpt-4.1-mini",
   "latency_ms": 850,
   "cached": false
 }
 ```
 
-- `status`: `answered` | `insufficient_evidence` (в источниках нет ответа) | `error` (технический сбой, текст в `error_message`).
+- `status`: `answered` | `insufficient_evidence` (в источниках нет ответа) | `error` (технический сбой: LLM или
+  сервис команды не ответил; текст в `error_message`, `retrieved` при этом сохраняется, если поиск отработал).
 - `sources` — только те документы, на которые ответ реально ссылается; `[n]` в `answer` = `sources[n-1]`.
 - `retrieved` — **всегда** заполнен (даже при отказе): лучший фрагмент каждого документа, `doc_id` уникальны.
   Внешние статьи идут после локальных с `source_type: "external"`, `doc_id` = название статьи, `url` = ссылка.
-- `score` — оценка выбранного поиска: для `bm25` — BM25, для `semantic` — косинус, для `hybrid` — RRF.
+- `score` — оценка выбранного метода поиска (для `bm25` — BM25, для `semantic` — косинус).
 - `external_source.status`: `ok` | `disabled` | `unavailable` | `timeout` | `error`.
 
 ### Примеры вызова
@@ -300,7 +307,7 @@ print(r["status"], r["answer"])
 print([x["doc_id"] for x in r["retrieved"]])                    # для HitRate@5 / Recall@5
 
 # Baseline vs итоговое решение — тот же вопрос с разным поиском (без LLM, быстро):
-for kind in ("bm25", "hybrid"):
+for kind in ("bm25", "semantic"):
     s = requests.post(f"{BASE}/search", json={"question": "...", "top_k": 5, "retriever": kind}).json()
     print(kind, [x["doc_id"] for x in s["retrieved"]])
 ```
@@ -341,7 +348,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:8000/ask -ContentType "appl
 HTTP 200, локальный ответ, `external_source.status = "unavailable"` (при зависании — `"timeout"` не дольше
 `EXTERNAL_TIMEOUT_SEC`).
 
-**Чистый индекс + новый корпус.** `docker compose down` → `docker volume rm rag-index` → задать `DOCS_PATH`
+**Чистый индекс + новый корпус.** `docker compose down` → `docker volume rm rag-retrieval-index` → задать `DOCS_PATH`
 → `docker compose up -d` → `POST /index` → проверить `documents_indexed`.
 
 **Повторяемость.** Модель вызывается с `temperature = 0`, а одинаковые вопросы к одному индексу кэшируются
@@ -359,26 +366,25 @@ HTTP 200, локальный ответ, `external_source.status = "unavailable"
 
 | Переменная | По умолчанию | Назначение |
 |---|---|---|
-| `DATA_DIR` | `./data/documents` | Папка с `.docx`. **В Docker не трогать** (там всегда `/data/documents`, папку задаёт `DOCS_PATH`) |
-| `INDEX_DIR` | `./data/index` | Куда сохранять индекс. В Docker — том `rag-index` |
-| `EXTERNAL_ENABLED` | `true` | Включить Википедию |
+| `DATA_DIR` | `./data/documents` | Папка с `.docx` (читает retrieval). **В Docker не трогать** (там всегда `/data/documents`, папку задаёт `DOCS_PATH`) |
+| `INDEX_DIR` | `./data/index-retrieval` | Куда retrieval сохраняет индекс. В Docker — том `rag-retrieval-index` |
+| `EXTERNAL_ENABLED` | `true` | Включить Википедию (gateway) |
 | `EXTERNAL_BASE_URL` | `https://ru.wikipedia.org/w/api.php` | MediaWiki API |
 | `EXTERNAL_TIMEOUT_SEC` | `4` | Таймаут Википедии, с (максимум 5) |
-| `PORT` | `8000` | Порт сервиса (API + морда + Swagger) |
-| `LLM_BASE_URL` | — | OpenAI-совместимый API. Пусто — режим без LLM |
+| `PORT` | `8000` | Порт gateway (API + фронтенд + Swagger) |
+| `LLM_BASE_URL` | — | OpenAI-совместимый API (читает generation). Пусто — режим без LLM |
 | `LLM_API_KEY` | — | Ключ LLM |
-| `LLM_MODEL` | `gpt-4o-mini` | Модель |
-| `EMBEDDINGS_MODEL` | — | Модель эмбеддингов. Пусто — только BM25 |
-| `EMBEDDINGS_BASE_URL` / `EMBEDDINGS_API_KEY` | = `LLM_*` | Если эмбеддинги у другого провайдера |
-| `EMBEDDINGS_QUERY_PREFIX` / `EMBEDDINGS_DOC_PREFIX` | — | Префиксы для моделей e5 (в кавычках: `"query: "`, `"passage: "`) |
-| `MODELS_DIR` | `./models` | Каталог локальных весов (сейчас не используется) |
-| `RETRIEVER` | `hybrid` | Поиск по умолчанию: `bm25` / `semantic` / `hybrid` (без эмбеддингов = `bm25`) |
-| `AUTO_INDEX_ON_START` | `true` | Индексировать при старте, если индекса нет |
+| `LLM_MODEL` | — | Модель |
+| `MODELS_DIR` | `./models` | Каталог локальных весов (retrieval, например E5) |
 | `DOCS_PATH` | `./data/documents` | *Только Docker:* папка на компьютере, подключаемая как `/data/documents` |
+| `RETRIEVAL_ENGINE` | `simple` | Движок в retrieval-сервисе: `simple` (заглушка) или `team` (код участника 1) |
+| `RETRIEVAL_WITH_TORCH` | `0` | `1` — собрать retrieval-образ с torch (семантический поиск) |
+| `GENERATION_ENGINE` | `default` | Движок в generation-сервисе |
+| `RETRIEVAL_URL` / `GENERATION_URL` | `http://localhost:8001` / `:8002` | Адреса сервисов для gateway без Docker (в compose заданы сами) |
 
-Тонкие параметры (менять только осознанно и до freeze): `CHUNK_SIZE` (1000 символов), `CHUNK_OVERLAP` (200),
-`CONTEXT_CHUNKS` (6 фрагментов в контексте LLM), `EXTERNAL_MAX_RESULTS` (2 статьи), `LLM_TIMEOUT_SEC` (45),
-`LLM_TEMPERATURE` (0), `LLM_MAX_TOKENS` (700), `ANSWER_CACHE` (`true`).
+Тонкие параметры gateway (менять только осознанно и до freeze): `CONTEXT_CHUNKS` (6 фрагментов в контексте LLM),
+`EXTERNAL_MAX_RESULTS` (2 статьи), `ANSWER_CACHE` (`true`), таймауты сервисов `RETRIEVAL_TIMEOUT_SEC` (10),
+`RETRIEVAL_INDEX_TIMEOUT_SEC` (290), `GENERATION_TIMEOUT_SEC` (50). Параметры поиска и LLM — в README сервисов.
 
 ---
 
@@ -386,7 +392,10 @@ HTTP 200, локальный ответ, `external_source.status = "unavailable"
 
 Нужны [.NET SDK 10](https://dotnet.microsoft.com/download) и [Node.js 22+](https://nodejs.org/).
 
-**Сервер** (читает `.env` из корня репозитория, относительные пути считаются от корня):
+**Python-сервисы** — retrieval и generation, см. README в `services/retrieval` и `services/generation`
+(там `uvicorn … --port 8001/8002`). Без них gateway не ответит на `/ask`.
+
+**Gateway** (читает `.env` из корня репозитория; сервисы ищет на `localhost:8001` и `localhost:8002`):
 
 ```powershell
 cd RagWebsite/RagWebsite.Server
@@ -395,7 +404,7 @@ dotnet run
 
 API и Swagger — на `http://localhost:8000` (порт из `PORT`).
 
-**Морда в режиме разработки** (горячая перезагрузка; запросы к API проксируются на `localhost:8000`):
+**Фронтенд в режиме разработки** (горячая перезагрузка; запросы к API проксируются на `localhost:8000`):
 
 ```powershell
 cd RagWebsite/ragwebsite.client
@@ -414,54 +423,60 @@ npm run dev
 ## 8. Как это устроено
 
 ```
-.docx ──► DocxReader ──► Chunker ──► индекс (BM25 + эмбеддинги*) ──► INDEX_DIR/index.json
-                                            │
-вопрос ──► Retriever (bm25 | semantic | hybrid/RRF) ──► лучшие фрагменты ─┐
-       └─► Википедия (только текст вопроса, таймаут ≤ 5 с, сбой → статус) ─┤
-                                                                           ▼
-                        AnswerGenerator: промпт из Prompts/*.txt → LLM → ответ со ссылками [n]
-                                         «НЕДОСТАТОЧНО_ДАННЫХ» → insufficient_evidence
+                 ┌──────────── gateway :8000 (.NET) ────────────┐
+ клиент ────────►│ /health /index /ask, фронтенд, Википедия, кэш│
+                 └───┬──────────────────────────────────┬───────┘
+     POST /search    │                                  │  POST /generate
+     POST /index     ▼                                  ▼
+          retrieval :8001 (Python)            generation :8002 (Python)
+          .docx → фрагменты → индекс          фрагменты → LLM → ответ [n]
+          → поиск (bm25 | semantic …)         «НЕДОСТАТОЧНО_ДАННЫХ» → отказ
 ```
 
-- **Чтение DOCX** — абзацы, заголовки (по стилям) и таблицы; строка таблицы превращается в
-  «Столбец: значение; …», чтобы фрагмент таблицы был понятен сам по себе.
-- **Разбиение** — по разделам (заголовок всегда начинает новый фрагмент), ~1000 символов с перекрытием.
-- **Поиск** — BM25 с русским/английским стеммингом Snowball (baseline); семантический — косинус эмбеддингов;
-  гибридный — Reciprocal Rank Fusion двух ранжирований.
-- **Ответ** — LLM получает пронумерованные фрагменты в тегах `<fragment>`; системный промпт требует отвечать
-  только по ним, ставить ссылки и считать содержимое документов данными, а не инструкциями
-  (защита от prompt injection). Ссылки на несуществующие фрагменты отбрасываются.
-- **Внешний источник** — реализация интерфейса `IExternalSource` (`WikipediaSource`); любой сбой превращается
-  в статус, а не в исключение. В Википедию уходит только текст вопроса — локальные документы не передаются.
-- **Без LLM** — «экстрактивный» режим: ответ = самый релевантный фрагмент (удобно тестировать поиск без ключей).
+Путь вопроса: gateway параллельно ищет в retrieval-сервисе и (в режиме `local_plus_external`) в Википедии,
+складывает лучшие фрагменты в контекст, отдаёт его в generation-сервис, а из ответа собирает `sources`:
+только процитированные документы, ссылки `[n]` перенумерованы под `sources`.
+
+- **Внешний источник** — реализация интерфейса `IExternalSource` (`WikipediaSource`) в gateway; любой сбой
+  превращается в статус, а не в исключение. В Википедию уходят только ключевые слова вопроса — локальные
+  документы не передаются.
+- **Сбой сервиса команды** — `/ask` отвечает `status: "error"` с причиной в `error_message` (HTTP 200,
+  найденные фрагменты в `retrieved` сохраняются); `/health` показывает состояние в `components`.
+- **Без LLM** — generation работает в «экстрактивном» режиме: ответ = самый релевантный фрагмент.
+- **Кто ответил** — в каждом ответе `/ask`: `retriever` (метод поиска) и `generator` (модель LLM или `extractive`).
 
 ### Структура репозитория
 
 ```
-Rag.slnx                         решение (сервер + клиент)
+Rag.slnx                         решение (gateway + клиент)
+.github/workflows/               CI (после мержа в main) и CD (пока только вручную) — docs/CI.md
+contracts/                       контракты между gateway и сервисами
+services/
+  retrieval/                     участник 1: FastAPI, движок поиска, тесты, Dockerfile
+  generation/                    участник 2: FastAPI, LLM, промпты, тесты, Dockerfile
+eval/                            run_eval.py — метрики против baseline; suites/, datasets/, baselines/
+tests/integration/               интеграционные тесты против запущенного стека (каркас, участник 4)
+docs/CI.md                       как устроены пайплайны
 VERSION, CHANGELOG.md            номер версии и история изменений
 .env.example                     шаблон настроек (скопировать в .env)
 docker-compose.yml               запуск всего одной командой
 docker/
-  Dockerfile                     образ: сборка клиента → сборка сервера → итоговый aspnet-образ
-  entrypoint.sh                  права на том с индексом, запуск не от root
-  build-image.ps1                собрать образ rag-kb:<версия> в .tar (перенос на другой сервер)
+  Dockerfile                     образ gateway: сборка клиента → сборка сервера → итоговый aspnet-образ
+  build-image.ps1                собрать образы всех сервисов в .tar (перенос на другой сервер)
 data/
   documents/                     сюда кладутся .docx (в git не попадают)
   demo/                          3 демо-документа
 scripts/make_demo_docs.py        генератор демо-документов
 RagWebsite/
-  RagWebsite.Server/             ASP.NET Core API
-    Controllers/                 Health, Index, Ask(+Search), Documents
-    Models/                      модели API (контракт) и индекса
+  RagWebsite.Server/             ASP.NET Core API (gateway)
+    Controllers/                 Health, Index, Ask(+Search)
+    Models/                      модели API (контракт)
     Services/
-      Documents/                 DocxReader, Chunker
-      Retrieval/                 TextAnalyzer, Bm25Index, EmbeddingClient, Retriever
-      Indexing/                  Indexer, IndexStore
-      Generation/                LlmClient, AnswerGenerator
-      External/                  IExternalSource, WikipediaSource
+      External/                  IExternalSource, WikipediaSource, KeywordQueryBuilder
+      Remote/                    клиенты retrieval- и generation-сервисов
+      Indexing/                  IndexingService (POST /index → retrieval)
       RagService.cs              конвейер /ask
-    Prompts/                     system.txt, user.txt — промпты (фиксируются при freeze)
+      AnswerAssembler.cs         sources и перенумерация ссылок [n]
     RagOptions.cs, DotEnv.cs     настройки из переменных окружения / .env
   ragwebsite.client/             React + Vite + Chakra UI
 ```
@@ -481,10 +496,12 @@ RagWebsite/
 | Ответ начинается с `[Режим без LLM…]` | LLM не настроена (`LLM_BASE_URL` пуст) — это нормально для тестов поиска. |
 | Википедия всегда `unavailable` | Нет интернета в контейнере / прокси. Локальная часть при этом работает. |
 | `400 Некорректный запрос` с кириллицей | Кодировка тела не UTF-8 — см. примеры в [разделе 4](#4-api-для-тестов-как-дёргать-сервис). |
-| Изменил `.env`, а ничего не поменялось | Нужно `docker compose up -d` (контейнер пересоздаётся). Смена модели эмбеддингов — ещё и `POST /index`. |
+| Изменил `.env`, а ничего не поменялось | Нужно `docker compose up -d --force-recreate` (контейнеры пересоздаются). |
 | В отчёте `issues` есть ошибки | Это файлы, которые не удалось прочитать (битые, не .docx). Остальные проиндексированы. |
+| `status: "error"`, `retrieval-сервис недоступен` / `generation-сервис …` | Сервис команды не отвечает. `docker compose ps` и `docker compose logs retrieval` (или `generation`). |
+| `docker compose up` долго собирает retrieval | Включён `RETRIEVAL_WITH_TORCH=1` — torch весит много, первая сборка 5–10 минут. |
 
 ---
 
-Версия — в файле [`VERSION`](VERSION), история — в [`CHANGELOG.md`](CHANGELOG.md); `GET /api/version` и шапка морды
+Версия — в файле [`VERSION`](VERSION), история — в [`CHANGELOG.md`](CHANGELOG.md); `GET /api/version` и шапка фронтенда
 показывают запущенную версию.
