@@ -1,40 +1,44 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using RagWebsite.Server.Models;
+using RagWebsite.Server.Services;
 using RagWebsite.Server.Services.Indexing;
 
 namespace RagWebsite.Server.Controllers;
 
 [ApiController]
 [Tags("Контракт проверки")]
-public class IndexController(IndexStore store, ILogger<IndexController> logger) : ControllerBase
+public class IndexController(IndexingService indexing) : ControllerBase
 {
     /// <summary>Полная переиндексация папки с .docx (синхронно).</summary>
     /// <remarks>
-    /// Тело необязательно: <c>{"data_dir": "/path/to/documents"}</c>. Без тела берётся DATA_DIR.
-    /// В ответе, кроме полей контракта, есть issues — отчёт о проблемных документах
-    /// (он же сохраняется в INDEX_DIR/index_report.json).
+    /// Тело необязательно: <c>{"data_dir": "/data/host/demo"}</c> (путь внутри контейнера). Без тела — DATA_DIR
+    /// retrieval-сервиса. В ответе, кроме полей контракта, есть issues — отчёт о проблемных документах.
     /// </remarks>
     [HttpPost("/index")]
     [ProducesResponseType<IndexResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<IndexResponse>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<IndexResponse>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<IndexResponse>> Reindex([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] IndexRequest? body, CancellationToken ct)
     {
         try
         {
-            return await store.ReindexAsync(body?.DataDir, ct);
+            return await indexing.ReindexAsync(body?.DataDir, ct);
         }
-        catch (DirectoryNotFoundException ex)
+        catch (BadRequestException ex)
         {
             return BadRequest(Error(ex.Message, body?.DataDir));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (ServiceUnavailableException ex)
         {
-            logger.LogError(ex, "Индексация не удалась");
-            return StatusCode(StatusCodes.Status500InternalServerError, Error(ex.Message, body?.DataDir));
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, Error(ex.Message, body?.DataDir));
         }
     }
 
-    private static IndexResponse Error(string message, string? dataDir) =>
-        new("error", 0, 0, 0, dataDir, 0, false, [], message);
+    /// <summary>Отчёт последней индексации через gateway: проблемные файлы (битые, пустые, не .docx, дубли doc_id).</summary>
+    [HttpGet("/api/index/issues")]
+    [Tags("Дополнительно")]
+    public IEnumerable<DocumentIssue> Issues() => indexing.Last?.Issues ?? [];
+
+    private static IndexResponse Error(string message, string? dataDir) => new("error", 0, 0, 0, dataDir, [], message);
 }

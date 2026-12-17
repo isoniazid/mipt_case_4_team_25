@@ -112,7 +112,7 @@ function SourceTitle({ source }: { source: Source }): ReactNode {
 export function AskPage({ health }: { health: Health | null }) {
     const [question, setQuestion] = useState('');
     const [mode, setMode] = useState<AskMode>('local_only');
-    const [retriever, setRetriever] = useState<RetrieverKind | ''>('');
+    const [retriever, setRetriever] = useState<RetrieverKind>('');
     const [topK, setTopK] = useState(5);
     const [noCache, setNoCache] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -164,11 +164,15 @@ export function AskPage({ health }: { health: Health | null }) {
                             <Field.Root width="auto">
                                 <Field.Label fontSize="xs">Поиск</Field.Label>
                                 <NativeSelect.Root size="sm" width="56">
-                                    <NativeSelect.Field value={retriever} onChange={e => setRetriever(e.target.value as RetrieverKind | '')}>
+                                    <NativeSelect.Field value={retriever} onChange={e => setRetriever(e.target.value)}>
                                         <option value="">По умолчанию ({health?.retriever ?? '…'})</option>
-                                        <option value="bm25">BM25 (baseline)</option>
-                                        <option value="semantic">Семантический</option>
-                                        <option value="hybrid">Гибридный</option>
+                                        {health?.components?.retrieval.status === 'ok' && health.components.retrieval.methods
+                                            ? health.components.retrieval.methods.map(m => <option key={m} value={m}>{m}</option>)
+                                            : <>
+                                                <option value="bm25">BM25 (baseline)</option>
+                                                <option value="semantic">Семантический</option>
+                                                <option value="hybrid">Гибридный</option>
+                                            </>}
                                     </NativeSelect.Field>
                                     <NativeSelect.Indicator />
                                 </NativeSelect.Root>
@@ -199,7 +203,7 @@ export function AskPage({ health }: { health: Health | null }) {
                             <Alert.Root status="warning" size="sm">
                                 <Alert.Indicator />
                                 <Alert.Title>
-                                    Индекс ещё не построен — откройте вкладку «Индекс и документы» и нажмите «Переиндексировать».
+                                    Индекс ещё не построен — откройте вкладку «Индекс» и нажмите «Переиндексировать».
                                 </Alert.Title>
                             </Alert.Root>
                         )}

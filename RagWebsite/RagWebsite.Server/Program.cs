@@ -7,15 +7,14 @@ using RagWebsite.Server;
 using RagWebsite.Server.Models;
 using RagWebsite.Server.Services;
 using RagWebsite.Server.Services.External;
-using RagWebsite.Server.Services.Generation;
 using RagWebsite.Server.Services.Indexing;
-using RagWebsite.Server.Services.Retrieval;
+using RagWebsite.Server.Services.Remote;
 
 // Переменные из .env в корне репозитория (уже заданные переменные окружения важнее)
 DotEnv.Load();
 
 var builder = WebApplication.CreateBuilder(args);
-var options = RagOptions.FromConfiguration(builder.Configuration, builder.Environment.ContentRootPath);
+var options = RagOptions.FromConfiguration(builder.Configuration);
 
 // Порт — из переменной PORT (контракт), слушаем все интерфейсы: и в Docker, и локально
 builder.WebHost.UseUrls($"http://0.0.0.0:{options.Port}");
@@ -45,8 +44,8 @@ builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
     doc.Info.Title = "RAG по базе знаний — API";
     doc.Info.Version = AppInfo.Version;
     doc.Info.Description =
-        "Сервис поиска и ответов по .docx-документам с проверяемыми источниками и внешним источником (Википедия). " +
-        "Обязательные эндпоинты контракта проверки: GET /health, POST /index, POST /ask.";
+        "Gateway RAG-сервиса: API по контракту проверки (GET /health, POST /index, POST /ask), внешний источник (Википедия) " +
+        "и сборка ответа. Поиск — retrieval-сервис, генерация — generation-сервис.";
     return Task.CompletedTask;
 }));
 
@@ -54,10 +53,6 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.AllowAnyOrigin().AllowAn
 
 // HTTP-клиенты: таймауты задаются на каждый вызов, а пул соединений периодически обновляется (DNS)
 static SocketsHttpHandler Handler() => new() { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
-builder.Services.AddHttpClient<EmbeddingClient>(c => c.Timeout = Timeout.InfiniteTimeSpan)
-    .ConfigurePrimaryHttpMessageHandler(Handler).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
-builder.Services.AddHttpClient<LlmClient>(c => c.Timeout = Timeout.InfiniteTimeSpan)
-    .ConfigurePrimaryHttpMessageHandler(Handler).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
 builder.Services.AddHttpClient<IExternalSource, WikipediaSource>(c =>
     {
         c.Timeout = Timeout.InfiniteTimeSpan;
@@ -66,11 +61,14 @@ builder.Services.AddHttpClient<IExternalSource, WikipediaSource>(c =>
     })
     .ConfigurePrimaryHttpMessageHandler(Handler).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
 
-builder.Services.AddSingleton<Indexer>();
-builder.Services.AddSingleton<IndexStore>();
-builder.Services.AddSingleton<Retriever>();
-builder.Services.AddSingleton<AnswerGenerator>();
+// Сервисы команды: retrieval (участник 1) и generation (участник 2)
+builder.Services.AddHttpClient<RetrievalServiceClient>(c => c.Timeout = Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(Handler).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+builder.Services.AddHttpClient<GenerationServiceClient>(c => c.Timeout = Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(Handler).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+
 builder.Services.AddSingleton<RagService>();
+builder.Services.AddSingleton<IndexingService>();
 
 var app = builder.Build();
 
@@ -86,7 +84,7 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
 
 app.UseCors();
 app.UseDefaultFiles();
-app.UseStaticFiles(); // собранная React-морда лежит в wwwroot (в Docker-образе)
+app.UseStaticFiles(); // собранный React-фронтенд лежит в wwwroot (в Docker-образе)
 
 app.MapOpenApi(); // /openapi/v1.json
 app.UseSwaggerUI(o =>
@@ -100,34 +98,13 @@ app.MapControllers();
 app.MapGet("/api/version", () => new { version = AppInfo.Version }).ExcludeFromDescription();
 app.MapFallbackToFile("index.html");
 
-// Индекс: загружаем сохранённый, а если его нет — строим в фоне (сервис отвечает на /health сразу)
-var store = app.Services.GetRequiredService<IndexStore>();
-if (!store.TryLoadFromDisk() && options.AutoIndexOnStart)
-{
-    if (Directory.Exists(options.DataDir) && Directory.EnumerateFiles(options.DataDir, "*.docx", SearchOption.AllDirectories).Any())
-    {
-        _ = Task.Run(async () =>
-        {
-            try { await store.ReindexAsync(null, app.Lifetime.ApplicationStopping); }
-            catch (Exception ex) when (ex is not OperationCanceledException) { app.Logger.LogError(ex, "Автоиндексация при старте не удалась"); }
-        });
-    }
-    else
-    {
-        app.Logger.LogWarning("Индекса нет, а в {Dir} нет .docx — положите документы и вызовите POST /index", options.DataDir);
-    }
-}
-
 app.Run();
 
 static void LogConfiguration(ILogger logger, RagOptions o)
 {
-    logger.LogInformation("RAG-сервис {Version}, порт {Port}. Swagger: http://localhost:{Port}/docs", AppInfo.Version, o.Port, o.Port);
+    logger.LogInformation("RAG gateway {Version}, порт {Port}. Swagger: http://localhost:{Port}/docs", AppInfo.Version, o.Port, o.Port);
     logger.LogInformation(".env: {Env}", DotEnv.LoadedFrom ?? "не найден (используются переменные окружения)");
-    logger.LogInformation("DATA_DIR={DataDir}  INDEX_DIR={IndexDir}", o.DataDir, o.IndexDir);
-    logger.LogInformation("LLM: {Llm}", o.LlmConfigured ? $"{o.LlmModel} @ {o.LlmBaseUrl}" : "не настроена (режим без LLM: ответ = найденный фрагмент)");
-    logger.LogInformation("Эмбеддинги: {Emb}; поиск по умолчанию: {Retriever}",
-        o.EmbeddingsConfigured ? $"{o.EmbeddingsModel} @ {o.EmbeddingsBaseUrl}" : "не настроены (только BM25)", o.Retriever);
+    logger.LogInformation("Retrieval-сервис: {Retrieval}; generation-сервис: {Generation}", o.RetrievalUrl, o.GenerationUrl);
     logger.LogInformation("Внешний источник: {State} {Url}, таймаут {Timeout} с",
         o.ExternalEnabled ? "включён" : "выключен", o.ExternalBaseUrl, o.ExternalTimeoutSec);
 }

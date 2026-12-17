@@ -1,7 +1,8 @@
 // Типы и вызовы HTTP API сервиса. Поля — в snake_case, как в контракте проверки.
 
 export type AskMode = 'local_only' | 'local_plus_external';
-export type RetrieverKind = 'bm25' | 'semantic' | 'hybrid';
+// Методы поиска retrieval-сервиса (GET /health → components.retrieval.methods), например bm25, semantic
+export type RetrieverKind = string;
 export type AskStatus = 'answered' | 'insufficient_evidence' | 'error';
 export type ExternalStatus = 'ok' | 'disabled' | 'unavailable' | 'timeout' | 'error';
 
@@ -12,14 +13,28 @@ export interface Health {
     external_enabled: boolean;
     chunks_indexed: number;
     indexing_in_progress: boolean;
-    data_dir: string | null;
-    indexed_at: string | null;
-    retriever: RetrieverKind;
+    retriever: RetrieverKind | null;
     llm_configured: boolean;
     llm_model: string | null;
-    embeddings_configured: boolean;
-    embeddings_in_index: boolean;
     version: string;
+    components: {
+        retrieval: ComponentHealth;
+        generation: ComponentHealth;
+    };
+}
+
+export interface ComponentHealth {
+    status: 'ok' | 'unavailable';
+    url: string;
+    engine: string | null;
+    version: string | null;
+    index_ready: boolean | null;
+    documents_indexed: number | null;
+    methods: string[] | null;
+    default_method: string | null;
+    llm_configured: boolean | null;
+    model: string | null;
+    message: string | null;
 }
 
 export interface DocumentIssue {
@@ -35,8 +50,6 @@ export interface IndexResult {
     chunks_indexed: number;
     elapsed_sec: number;
     data_dir: string | null;
-    files_found: number;
-    embeddings_built: boolean;
     issues: DocumentIssue[];
     error_message: string | null;
 }
@@ -75,14 +88,6 @@ export interface AskResult {
     cached: boolean;
 }
 
-export interface DocumentSummary {
-    doc_id: string;
-    title: string;
-    file: string;
-    chunks: number;
-    characters: number;
-}
-
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
     const response = await fetch(url, {
         ...init,
@@ -111,6 +116,5 @@ export const api = {
             method: 'POST',
             body: dataDir ? JSON.stringify({ data_dir: dataDir }) : '{}',
         }),
-    documents: () => request<DocumentSummary[]>('/api/documents'),
     issues: () => request<DocumentIssue[]>('/api/index/issues'),
 };

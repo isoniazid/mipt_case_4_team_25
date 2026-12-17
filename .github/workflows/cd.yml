@@ -1,0 +1,71 @@
+# CD — ПОКА ОТКЛЮЧЁН: запускается только вручную (Actions → CD → Run workflow).
+# Чтобы включить автоматически после мержа в main и на теги v*, раскомментируйте push в блоке on.
+#
+# Собирает Docker-образы трёх сервисов и публикует их в GitHub Container Registry (вкладка Packages):
+#   ghcr.io/<владелец>/rag-gateway, rag-retrieval, rag-generation
+# Теги: latest (main), sha-<коммит>, версия из файла VERSION; на тег v1.2.3 — 1.2.3.
+name: CD
+
+on:
+  workflow_dispatch:
+  # push:
+  #   branches: [main]
+  #   tags: ["v*"]
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    name: Образ ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: rag-gateway
+            context: .
+            dockerfile: docker/Dockerfile
+          - name: rag-retrieval
+            context: services/retrieval
+            dockerfile: services/retrieval/Dockerfile
+          - name: rag-generation
+            context: services/generation
+            dockerfile: services/generation/Dockerfile
+    steps:
+      - uses: actions/checkout@v5
+      - name: Имя реестра и версия
+        id: meta-vars
+        run: |
+          echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ steps.meta-vars.outputs.owner }}/${{ matrix.name }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=${{ steps.meta-vars.outputs.version }},enable={{is_default_branch}}
+            type=sha,prefix=sha-
+            type=semver,pattern={{version}}
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
