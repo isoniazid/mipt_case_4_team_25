@@ -3,3 +3,6 @@ __pycache__/
 .pytest_cache/
 .venv/
 tests/
+
+# Локальный кеш моделей E5
+/models/
