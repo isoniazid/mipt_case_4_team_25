@@ -16,17 +16,95 @@ from docx.table import Table
 
 # Извлечение текста и таблиц в порядке исходного документа.
 def extract(p):
-    d=Document(p); blocks=[]
+    from docx.oxml.ns import qn
+
+    d = Document(p)
+    blocks = []
+
     for e in d.element.body:
+
+        # Обрабатываем обычные абзацы
         if e.tag.endswith('}p'):
-            a=Paragraph(e,d); t=a.text.strip()
-            if t: blocks.append(('# ' if a.style.name.startswith(('Heading','Заголовок')) else '')+t)
+            a = Paragraph(e, d)
+            t = a.text.strip()
+
+            style_name = getattr(a.style, 'name', None) or ''
+
+            if t:
+                prefix = '# ' if style_name.startswith(
+                    ('Heading', 'Заголовок')
+                ) else ''
+
+                blocks.append(prefix + t)
+
+        # Обрабатываем таблицы
         elif e.tag.endswith('}tbl'):
-            t=Table(e,d); n=len(t.columns)
-            rows=['| '+' | '.join(f'Столбец {i+1}' for i in range(n))+' |','| '+' | '.join(['---']*n)+' |']
-            for r in t.rows:
-                rows.append('| '+' | '.join(c.text.replace('\n',' ').strip().replace('|',r'\|') for c in r.cells)+' |')
+
+            if e.find(qn('w:tblGrid')) is not None:
+
+                # Прежний алгоритм для корректных таблиц
+                t = Table(e, d)
+                n = len(t.columns)
+
+                cell_rows = [
+                    [c.text for c in r.cells]
+                    for r in t.rows
+                ]
+
+            else:
+
+                # Резервный алгоритм для таблиц без tblGrid
+                cell_rows = []
+
+                for row in e.findall(qn('w:tr')):
+
+                    cells = []
+
+                    for cell in row.findall(qn('w:tc')):
+
+                        # Извлекаем текст абзацев каждой ячейки
+                        cell_text = '\n'.join(
+                            Paragraph(paragraph, d).text
+                            for paragraph in cell.findall(qn('w:p'))
+                        )
+
+                        cells.append(cell_text)
+
+                    cell_rows.append(cells)
+
+                # Определяем число столбцов по фактическим ячейкам
+                n = max(
+                    (len(row) for row in cell_rows),
+                    default=0
+                )
+
+                # Дополняем короткие строки пустыми ячейками
+                cell_rows = [
+                    row + [''] * (n - len(row))
+                    for row in cell_rows
+                ]
+
+            if n == 0:
+                continue
+
+            # Сохраняем прежний формат Markdown
+            rows = [
+                '| ' + ' | '.join(
+                    f'Столбец {i+1}' for i in range(n)
+                ) + ' |',
+                '| ' + ' | '.join(['---'] * n) + ' |'
+            ]
+
+            for row in cell_rows:
+                rows.append(
+                    '| ' + ' | '.join(
+                        c.replace('\n', ' ').strip().replace('|', r'\|')
+                        for c in row
+                    ) + ' |'
+                )
+
             blocks.append('\n'.join(rows))
+
     return '\n\n'.join(blocks)
 
 # Очистка текста по согласованным правилам.
