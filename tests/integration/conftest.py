@@ -11,10 +11,13 @@
 """
 import json
 import os
+import shutil
 import time
+import uuid
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -109,6 +112,81 @@ def needs_llm(health):
     """Тест имеет смысл только с настоящей LLM (в CI без секретов работает экстрактивный режим)."""
     if not health.get("llm_configured"):
         pytest.skip("LLM не подключена — тест проверяет поведение LLM")
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+# ./data репозитория смонтирована в retrieval-контейнер как /data/host (см. docker-compose.yml).
+HOST_DATA_DIR = Path(os.environ.get("RAG_HOST_DATA_DIR", REPO_ROOT / "data"))
+CONTAINER_DATA_DIR = os.environ.get("RAG_CONTAINER_DATA_DIR", "/data/host").rstrip("/")
+DEMO_DIR = REPO_ROOT / "data" / "demo"
+DEMO_DATASET = REPO_ROOT / "eval" / "datasets" / "demo.jsonl"
+
+
+def docx_stems(folder: Path) -> set[str]:
+    """doc_id, которые должны получиться из папки: имена .docx (с подпапками) без расширения."""
+    return {p.stem for p in folder.rglob("*.docx") if p.is_file() and not p.name.startswith("~$")}
+
+
+@pytest.fixture(scope="session")
+def corpus_doc_ids(health) -> set[str] | None:
+    """doc_id текущего корпуса, если папку удалось найти на диске (RAG_CORPUS_DIR → DOCS_PATH → data/documents).
+
+    None — папку не нашли или число .docx в ней не совпало с /health (стек поднят на другой папке):
+    тогда проверки «doc_id из того же корпуса» пропускаются, а не падают зря.
+    """
+    raw = os.environ.get("RAG_CORPUS_DIR") or os.environ.get("DOCS_PATH") or "./data/documents"
+    folder = Path(raw)
+    if not folder.is_absolute():
+        folder = REPO_ROOT / folder
+    if not folder.is_dir():
+        return None
+    ids = docx_stems(folder)
+    return ids if ids and len(ids) == health.get("documents_indexed") else None
+
+
+@pytest.fixture(scope="session")
+def demo_corpus(health, corpus_doc_ids) -> set[str]:
+    """Тест опирается на вопросы eval/datasets/demo.jsonl — нужен корпус data/demo (как в CI)."""
+    demo = docx_stems(DEMO_DIR)
+    if corpus_doc_ids is None or not demo <= corpus_doc_ids:
+        pytest.skip("стек поднят не на data/demo: $env:DOCS_PATH=\"./data/demo\"; docker compose up -d")
+    return demo
+
+
+@pytest.fixture(scope="session")
+def demo_questions() -> list[dict]:
+    with DEMO_DATASET.open(encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+@pytest.fixture
+def temp_corpus(api, health):
+    """Фабрика временных корпусов в ./data/_itest_*: make({"A.docx": bytes, ...}) → путь внутри контейнера.
+
+    После теста папки удаляются, а сервис переиндексирует исходный корпус (DATA_DIR) — иначе следующие тесты
+    работали бы не на тех данных.
+    """
+    created: list[Path] = []
+
+    def make(files: dict[str, bytes]) -> str:
+        folder = HOST_DATA_DIR / f"_itest_{uuid.uuid4().hex[:8]}"
+        folder.mkdir(parents=True)
+        created.append(folder)
+        for name, content in files.items():
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_bytes(content)
+        return f"{CONTAINER_DATA_DIR}/{folder.name}"
+
+    try:
+        yield make
+    finally:
+        if created:
+            r = api.post("/index", timeout=400)
+            for folder in created:
+                shutil.rmtree(folder, ignore_errors=True)
+            assert r.status_code == 200, f"не удалось вернуть исходный корпус: {r.json}"
+            assert r.json["documents_indexed"] == health["documents_indexed"], \
+                "после теста проиндексирован не исходный корпус"
 
 
 @pytest.fixture
