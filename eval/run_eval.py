@@ -55,10 +55,13 @@ if hasattr(sys.stdout, "reconfigure"):
 
 STAGES = ("retrieval", "generation", "e2e")
 OWNERS = {"retrieval": "участник 1", "generation": "участник 2", "e2e": "участник 4"}
+# demo — «ничего не сломалось»; demo_hard — ложные кандидаты, перефразы, таблицы, ответы из двух документов.
+# Оба на корпусе data/demo (CI). Dataset A: --dataset eval/datasets/test_A.jsonl (30 контрольных вопросов)
+# и eval/datasets/dev_A.jsonl (200 вопросов dev-выборки участника 1) с --data-dir /data/host/dataset_a/documents.
 DEFAULT_DATASETS = {
-    "retrieval": [HERE / "datasets" / "demo.jsonl"],
+    "retrieval": [HERE / "datasets" / "demo.jsonl", HERE / "datasets" / "demo_hard.jsonl"],
     "generation": [HERE / "datasets" / "demo_generation.jsonl"],
-    "e2e": [HERE / "datasets" / "demo.jsonl"],
+    "e2e": [HERE / "datasets" / "demo.jsonl", HERE / "datasets" / "demo_hard.jsonl"],
 }
 # Сколько чанков просить у retrieval-сервиса, чтобы набрать документов для HitRate@10
 SEARCH_DEPTH = 50
@@ -167,6 +170,27 @@ def run(stage: str, base: str, items: list[dict], combo: dict, top_k: int) -> li
     return records
 
 
+def contract_row(rec: Record) -> dict:
+    """Строка выходного JSONL прогона по контракту (раздел 7, требование О5)."""
+    item, resp = rec.item, rec.response if isinstance(rec.response, dict) else {}
+    row = {"id": item.get("id"), "question": item.get("question"),
+           "status": resp.get("status", "error"), "answer": resp.get("answer", ""),
+           "sources": resp.get("sources") or [], "retrieved": resp.get("retrieved") or [],
+           "external_source": resp.get("external_source") or {"used": False, "status": "error"},
+           "latency_ms": round(rec.latency_sec * 1000)}
+    if rec.error or not rec.ok:
+        row["error_message"] = resp.get("error_message") or rec.error or f"HTTP {rec.http_status}"
+    return row
+
+
+def jsonl_path(base: Path, dataset: Path, combo: str, many: bool) -> Path:
+    """Один прогон → ровно base; несколько (датасеты × комбинации) → base.<датасет>.<комбинация>.jsonl."""
+    if not many:
+        return base
+    slug = "".join(c if c.isalnum() or c in "-_." else "_" for c in combo.replace("retriever=", "").replace("llm=", ""))
+    return base.with_name(f"{base.stem}.{dataset.stem}.{slug}{base.suffix or '.jsonl'}")
+
+
 def discover_suites(stage: str, only: list[str] | None) -> list:
     mods = []
     for path in sorted((HERE / "suites" / stage).glob("*.py")):
@@ -270,6 +294,10 @@ def main() -> int:
     ap.add_argument("--update-baseline", action="store_true", help="сохранить текущие метрики как baseline")
     ap.add_argument("--report", type=Path, help="записать отчёт в Markdown")
     ap.add_argument("--out-json", type=Path, help="записать все ответы и метрики в JSON")
+    ap.add_argument("--out-jsonl", type=Path,
+                    help="ответы этапа e2e в формате контракта (О5): строка на вопрос "
+                         "{id, question, status, answer, sources, retrieved, external_source, latency_ms}. "
+                         "При нескольких датасетах/комбинациях — по файлу на каждую: <имя>.<датасет>.<комбинация>.jsonl")
     args = ap.parse_args()
 
     stages = [s.strip() for s in args.stage.split(",") if s.strip()]
@@ -348,6 +376,14 @@ def main() -> int:
 
                 dump["stages"][stage]["runs"].append({"dataset": str(ds), "combo": combo["label"], "metrics": current,
                                                       "records": [r.__dict__ for r in records]})
+                if args.out_jsonl and stage == "e2e":
+                    many = len(datasets[stage]) * len(combos(stage, retrievers, models)) > 1
+                    path = jsonl_path(args.out_jsonl, ds, combo["label"], many)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    with path.open("w", encoding="utf-8") as f:
+                        for rec in records:
+                            f.write(json.dumps(contract_row(rec), ensure_ascii=False) + "\n")
+                    print(f"JSONL прогона: {path}")
                 if args.update_baseline:
                     baselines[key] = {"metrics": current, "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                                       "git_sha": git_sha(), "questions": len(items)}
