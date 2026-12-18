@@ -1,0 +1,10 @@
+﻿chunk_size_words,category,questions,document_hit_rate,document_recall
+50,ambiguous,3,1.0,1.0
+50,multi_hop,4,1.0,0.7916666666666666
+50,single_hop,15,1.0,1.0
+100,ambiguous,3,1.0,1.0
+100,multi_hop,4,1.0,0.7916666666666666
+100,single_hop,15,1.0,1.0
+200,ambiguous,3,1.0,1.0
+200,multi_hop,4,1.0,1.0
+200,single_hop,15,1.0,1.0
