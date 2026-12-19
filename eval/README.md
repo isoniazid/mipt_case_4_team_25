@@ -102,7 +102,7 @@ Invoke-RestMethod -Method Post http://localhost:8000/index
 не сработал · технический сбой. Без LLM ответ — это найденный фрагмент, поэтому причины про содержание ответа имеют
 смысл только в прогоне с LLM (профиль `llm`).
 
-Результаты прогонов и разбор ошибок для отчёта: [reports/](reports/) (первый — [dataset_A_2026-12-18.md](reports/dataset_A_2026-12-18.md)).
+Результаты прогонов и разбор ошибок для отчёта: [reports/](reports/) (актуальный — [dataset_A_2026-12-19.md](reports/dataset_A_2026-12-19.md): ответы с LLM на 30 контрольных вопросах).
 
 Наборы этапа `e2e`, добавленные для отчёта: `reference` (числа и значимые слова `reference_answer` в ответе) и
 `categories` (HitRate@5 и правильный статус по категориям вопросов — single_hop, multi_hop, unanswerable, …).
