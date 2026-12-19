@@ -42,5 +42,49 @@
     "updated_at": "2026-12-19T06:54:19+00:00",
     "git_sha": "ac4cd7d",
     "questions": 14
+  },
+  "engine=team,retriever=rrf|any": {
+    "metrics": {
+      "text_evidence_recall@5": null,
+      "error_rate": 0.0,
+      "search_latency_p50": 0.030003314999703434,
+      "search_latency_p95": 0.060239967999223154,
+      "index_time": 1.233,
+      "documents_indexed": 7.0,
+      "index_issues": 0.0,
+      "hit_rate@1": 0.8181818181818182,
+      "hit_rate@3": 1.0,
+      "hit_rate@5": 1.0,
+      "hit_rate@10": 1.0,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 0.9090909090909091,
+      "ndcg@5": 0.9328963188311742
+    },
+    "updated_at": "2026-12-19T19:16:16+00:00",
+    "git_sha": "91d8dd4",
+    "questions": 14
+  },
+  "engine=team,retriever=weighted_fusion|any": {
+    "metrics": {
+      "text_evidence_recall@5": null,
+      "error_rate": 0.0,
+      "search_latency_p50": 0.03418582899939793,
+      "search_latency_p95": 0.053968717000316246,
+      "index_time": 1.233,
+      "documents_indexed": 7.0,
+      "index_issues": 0.0,
+      "hit_rate@1": 0.8181818181818182,
+      "hit_rate@3": 1.0,
+      "hit_rate@5": 1.0,
+      "hit_rate@10": 1.0,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 0.9090909090909091,
+      "ndcg@5": 0.9328963188311742
+    },
+    "updated_at": "2026-12-19T19:16:17+00:00",
+    "git_sha": "91d8dd4",
+    "questions": 14
   }
 }
