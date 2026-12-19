@@ -1,21 +1,21 @@
 {
   "engine=team,retriever=bm25|any": {
     "metrics": {
-      "text_evidence_recall@5": 0.8708333333333332,
+      "text_evidence_recall@5": 0.8833333333333333,
       "error_rate": 0.0,
-      "search_latency_p50": 0.008166865999555739,
-      "search_latency_p95": 0.010861630999897898,
-      "hit_rate@1": 0.78,
-      "hit_rate@3": 0.92,
-      "hit_rate@5": 0.96,
+      "search_latency_p50": 0.005704427000182477,
+      "search_latency_p95": 0.008281524999802059,
+      "hit_rate@1": 0.81,
+      "hit_rate@3": 0.945,
+      "hit_rate@5": 0.965,
       "hit_rate@10": 0.985,
-      "recall@5": 0.9441666666666667,
-      "recall@10": 0.9725,
-      "mrr@10": 0.8556011904761905,
-      "ndcg@5": 0.8688181174235696
+      "recall@5": 0.9508333333333333,
+      "recall@10": 0.9758333333333333,
+      "mrr@10": 0.8771091269841271,
+      "ndcg@5": 0.8886395181631472
     },
-    "updated_at": "2026-12-19T00:43:42+00:00",
-    "git_sha": "117ab93",
+    "updated_at": "2026-12-19T11:27:30+00:00",
+    "git_sha": "38385f0",
     "questions": 200
   },
   "engine=team,retriever=semantic|any": {

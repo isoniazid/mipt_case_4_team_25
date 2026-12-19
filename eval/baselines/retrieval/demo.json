@@ -21,9 +21,9 @@
     "metrics": {
       "text_evidence_recall@5": null,
       "error_rate": 0.0,
-      "search_latency_p50": 0.013869600021280348,
-      "search_latency_p95": 0.020574499969370663,
-      "index_time": 2.021,
+      "search_latency_p50": 0.001935602000230574,
+      "search_latency_p95": 0.0023745000007693307,
+      "index_time": 0.87,
       "documents_indexed": 7.0,
       "index_issues": 0.0,
       "hit_rate@1": 0.9230769230769231,
@@ -35,8 +35,8 @@
       "mrr@10": 0.9615384615384616,
       "ndcg@5": 0.9716099810439582
     },
-    "updated_at": "2026-12-19T06:54:17+00:00",
-    "git_sha": "ac4cd7d",
+    "updated_at": "2026-12-19T11:26:42+00:00",
+    "git_sha": "38385f0",
     "questions": 15
   },
   "engine=team,retriever=semantic|any": {
