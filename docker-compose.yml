@@ -50,7 +50,7 @@ services:
     build:
       context: services/retrieval
       args:
-        WITH_TORCH: ${RETRIEVAL_WITH_TORCH:-0}   # 1 — поставить torch (нужен семантическому поиску)
+        WITH_TORCH: ${RETRIEVAL_WITH_TORCH:-1}   # 1 — запечь модель E5 в образ (нужна семантическому поиску)
     image: rag-retrieval:latest
     container_name: rag-retrieval
     restart: unless-stopped
@@ -58,7 +58,6 @@ services:
       DATA_DIR: /data/documents
       INDEX_DIR: /data/index
       MODELS_DIR: /models
-      RETRIEVAL_ENGINE: ${RETRIEVAL_ENGINE:-simple}   # simple — встроенная заглушка, team — код участника 1
       SEMANTIC_ENABLED: ${SEMANTIC_ENABLED:-true}
       RETRIEVAL_DEFAULT_METHOD: ${RETRIEVAL_DEFAULT_METHOD:-}
     ports:

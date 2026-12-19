@@ -6,8 +6,7 @@
   1. Положите свои модули в app/ (например, app/bm25_retriever.py).
   2. Напишите класс-наследник RetrievalEngine — готовый пример для
      bm25_retriever.py / semantic_retriever.py лежит в app/team_engine.py.
-  3. Выберите движок переменной окружения RETRIEVAL_ENGINE (или поменяйте
-     значение по умолчанию в create_engine()).
+  3. Верните его из create_engine() ниже.
 
 HTTP, валидация, блокировки, автоиндексация при старте — уже в main.py, их трогать не нужно.
 """
@@ -74,12 +73,6 @@ class RetrievalEngine(ABC):
 
 
 def create_engine() -> RetrievalEngine:
-    """Какой движок использовать. RETRIEVAL_ENGINE=simple | team"""
-    kind = os.environ.get("RETRIEVAL_ENGINE", "simple").strip().lower()
-    if kind == "team":
-        from .team_engine import TeamEngine
-        return TeamEngine()
-    if kind == "simple":
-        from .simple_engine import SimpleBm25Engine
-        return SimpleBm25Engine()
-    raise ValueError(f"Неизвестный RETRIEVAL_ENGINE={kind!r}. Допустимо: simple, team")
+    """Движок участника 1 (app/team_engine.py: BM25 + E5). Встроенной заглушки больше нет."""
+    from .team_engine import TeamEngine
+    return TeamEngine()

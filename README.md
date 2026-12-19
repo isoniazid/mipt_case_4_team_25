@@ -377,8 +377,7 @@ HTTP 200, локальный ответ, `external_source.status = "unavailable"
 | `LLM_MODEL` | — | Модель |
 | `MODELS_DIR` | `./models` | Каталог локальных весов (retrieval, например E5) |
 | `DOCS_PATH` | `./data/documents` | *Только Docker:* папка на компьютере, подключаемая как `/data/documents` |
-| `RETRIEVAL_ENGINE` | `simple` | Движок в retrieval-сервисе: `simple` (заглушка) или `team` (код участника 1) |
-| `RETRIEVAL_WITH_TORCH` | `0` | `1` — при сборке retrieval-образа подготовить модель E5 (без неё у `team` останется только BM25) |
+| `RETRIEVAL_WITH_TORCH` | `1` | при сборке retrieval-образа запечь модель E5. `0` — сборка быстрее, но тогда ставьте `SEMANTIC_ENABLED=false` (останется только BM25), иначе модель будет качаться при старте |
 | `GENERATION_ENGINE` | `default` | Реализация generation: `default` (код команды) или `alexr` (защищённый сервис AlexR) |
 | `RETRIEVAL_URL` / `GENERATION_URL` | `http://localhost:8001` / `:8002` | Адреса сервисов для gateway без Docker (в compose заданы сами) |
 
@@ -499,7 +498,7 @@ RagWebsite/
 | Изменил `.env`, а ничего не поменялось | Нужно `docker compose up -d --force-recreate` (контейнеры пересоздаются). |
 | В отчёте `issues` есть ошибки | Это файлы, которые не удалось прочитать (битые, не .docx). Остальные проиндексированы. |
 | `status: "error"`, `retrieval-сервис недоступен` / `generation-сервис …` | Сервис команды не отвечает. `docker compose ps` и `docker compose logs retrieval` (или `generation`). |
-| `docker compose up` долго собирает retrieval | Включён `RETRIEVAL_WITH_TORCH=1` — torch весит много, первая сборка 5–10 минут. |
+| `docker compose up` долго собирает retrieval | torch и модель E5 весят много, первая сборка 5–10 минут. Быстрее: `RETRIEVAL_WITH_TORCH=0` и `SEMANTIC_ENABLED=false` в `.env` (только BM25). |
 
 ---
 

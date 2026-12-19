@@ -45,3 +45,9 @@ data/_itest_*/
 
 # Корпус Dataset A (выдаётся организаторами, в репозиторий не кладём): положите документы в data/dataset_a/documents
 data/dataset_a/
+
+# Презентации команды (локально, в репозиторий не кладём)
+presentation/
+
+# Результаты локальных прогонов eval/ci_run.py
+eval/results/

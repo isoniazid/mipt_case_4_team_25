@@ -1,0 +1,29 @@
+# Пайплайн отбора лучшей комбинации RAG — CI запускает его после каждого мержа в main (eval/run_pipeline.py).
+#
+#   Этап 1  retrieval   участник 1 — eval/pipeline/retrieval.py:  топ-N методов поиска из пула [retrieval]
+#   Этап 2  generation  участник 2 — eval/pipeline/generation.py: топ-N «реализация × модель» из пула [generation]
+#   Этап 3  combos      участник 4 — eval/pipeline/combos.py:     каждая комбинация топов → проверки → победитель
+#
+# Каждый правит свою секцию. В секцию можно добавлять свои ключи — они доступны в коде этапа как ctx.config.
+#
+#   python eval/run_pipeline.py --dry-run     # проверить конфиг и показать план
+#   python eval/run_pipeline.py               # весь пайплайн, как в CI (стек поднят: docker compose up -d)
+
+top_n = 3                     # сколько кандидатов этапы 1 и 2 передают на этап 3
+documents = "data/demo"       # корпус, который индексируется перед прогоном (папка внутри data/, в git)
+
+[retrieval]                   # участник 1 (Иннокентий)
+# Пул методов поиска: "all" — все, что retrieval-сервис отдаёт в /health (сейчас bm25, semantic)
+methods = ["all"]
+datasets = ["eval/datasets/demo.jsonl", "eval/datasets/demo_hard.jsonl"]
+
+[generation]                  # участник 2 (Александр)
+# Пул: каждая реализация generation-сервиса × каждая модель. Пустой models — только LLM_MODEL из настроек.
+# Модели — у провайдера из LLM_BASE_URL (ProxyAPI: "openai/gpt-4.1-mini", "openai/gpt-4o-mini", ...);
+# модели с рассуждениями (o3, o4-mini, gpt-5) не берите — они не принимают temperature 0.
+engines = ["default", "alexr"]
+models = []
+datasets = ["eval/datasets/demo_generation.jsonl"]   # вопросы с готовым контекстом — поиск не влияет
+
+[combos]                      # участник 4 (Егор)
+datasets = ["eval/datasets/demo.jsonl", "eval/datasets/demo_hard.jsonl"]

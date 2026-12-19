@@ -3,8 +3,9 @@
 Отдельный сервис на Python (FastAPI). Gateway отдаёт ему индексацию и поиск, а сам собирает ответ.
 Контракт (что принимать и что отдавать): [`contracts/retrieval.md`](../../contracts/retrieval.md).
 
-Сервис **уже работает из коробки** на простом встроенном BM25 (`simple`), так что CI зелёный ещё до
-того, как подключён твой код. Твоя задача — подключить свои модули вместо заглушки.
+Внутри — только твой движок (`app/team_engine.py`: BM25 + E5 ONNX), встроенной заглушки больше нет.
+**CI красный, пока нет твоих юнит-тестов** (раздел «Юнит-тесты движка» ниже) и пока не заполнен твой этап
+пайплайна отбора (`eval/pipeline/retrieval.py`).
 
 ## Что где лежит
 
@@ -13,13 +14,14 @@ services/retrieval/
   app/
     main.py           HTTP: /health, /index, /search, автоиндексация при старте   ← не трогать
     schemas.py        контракт (поля запросов/ответов)                            ← не трогать без согласования
-    engine.py         интерфейс движка + выбор движка (RETRIEVAL_ENGINE)         ← точка подключения
-    simple_engine.py  встроенная заглушка: BM25 + Snowball
-    team_engine.py    ГОТОВЫЙ адаптер под твои bm25_retriever.py / semantic_retriever.py
+    engine.py         интерфейс движка; create_engine() возвращает твой движок
+    team_engine.py    адаптер твоих bm25_retriever.py / semantic_retriever.py к интерфейсу сервиса
+    bm25_retriever.py, semantic_retriever.py, onnx_encoder.py   твой поиск
   configs/            твои yaml-конфиги
   tests/
-    test_contract.py  проверки контракта — должны проходить для ЛЮБОГО движка (не удалять)
-    test_simple_engine.py
+    test_contract.py  проверки контракта HTTP (не удалять)
+    test_unit_tests_required.py  сторож: падает, пока нет твоих юнит-тестов (не удалять)
+  tests_team/         ТВОИ юнит-тесты движка — создай папку
   requirements.txt     зависимости сервиса
   requirements-dev.txt + pytest
   Dockerfile
@@ -37,27 +39,46 @@ class MyEngine(RetrievalEngine):
     # необязательно: save(index_dir) / load(index_dir) — сохранить и загрузить индекс
 ```
 
-## Подключить свой код (ветка `Zmeypython`) — по шагам
+## Юнит-тесты движка (обязательно)
 
-1. Скопируй рабочие модули и конфиги:
-   ```
-   retrieval/bm25_retriever.py       → services/retrieval/app/bm25_retriever.py
-   retrieval/semantic_retriever.py   → services/retrieval/app/semantic_retriever.py
-   retrieval/configs/*.yaml          → services/retrieval/configs/
-   ```
-   Ноутбуки, результаты экспериментов и презентацию держи там же, где сейчас (`retrieval/`):
-   в сервис они не нужны.
-2. В `requirements.txt` раскомментируй блок «Движок участника 1».
-3. Включи свой движок — в `.env` в корне репозитория:
-   ```
-   RETRIEVAL_ENGINE=team
-   RETRIEVAL_WITH_TORCH=1
-   ```
-   Адаптер `app/team_engine.py` уже переводит твои `reindex()/search()` в интерфейс сервиса.
-   Чтобы оставить только BM25 без загрузки E5, задай `SEMANTIC_ENABLED=false`.
-4. В `Dockerfile` раскомментируй строку, которая скачивает E5 при сборке. Иначе модель будет
-   качаться при каждом холодном старте, а у нас на него по контракту 3 минуты.
-5. Прогони тесты и eval (ниже). `tests/test_contract.py` должен проходить и на твоём движке.
+`tests/test_contract.py` проверяет только HTTP-обвязку, а логику поиска сейчас не проверяет ничего.
+Поэтому в `tests/` стоит сторож `test_unit_tests_required.py`: **pytest сервиса падает, пока в
+`tests_team/` (или `tests/`) нет хотя бы 5 твоих тестов.** Как напишешь — он позеленеет сам, удалять не надо.
+
+Создай `services/retrieval/tests_team/test_*.py` (CI запускает эту папку отдельным прогоном, свой
+`conftest.py` в ней можно). Что стоит покрыть:
+
+| Что | Зачем |
+|---|---|
+| BM25 на корпусе из 2–3 документов: скор не отрицательный, нужный документ первым | регрессия на баг с IDF: сейчас на маленьком корпусе BM25 даёт отрицательные скоры и путает порядок (тест участника 4 `test_index_other_folder_switches_corpus` выдаёт из-за этого предупреждение) |
+| нарезка: фрагменты не длиннее лимита токенов, текст не теряется, таблицы попадают во фрагменты | качество фрагментов = качество поиска |
+| битый, пустой `.docx`, повтор `doc_id` → запись в `issues`, остальные документы проиндексированы | требование контракта: индексация не падает из-за одного файла |
+| смена корпуса: после `reindex` другой папки в выдаче только новые документы | на приёмке Dataset A меняют на Dataset B |
+| кэш E5 на диске: тот же корпус — загрузка, другой — пересборка (`corpus.sha256`) | чтобы не отдавать индекс от чужого корпуса |
+| `semantic` находит перефразированный вопрос, на котором `bm25` промахивается | смысл E5 как такового |
+
+Тесты, которым нужна модель E5, пометь `@pytest.mark.slow` (маркер зарегистрирован в `pytest.ini`):
+быстрые (BM25, нарезка, битые файлы) гоняются всегда. Пример начала:
+
+```python
+# services/retrieval/tests_team/test_bm25.py
+from pathlib import Path
+from docx import Document
+from app.bm25_retriever import BM25Retriever
+from app.team_engine import CONFIGS
+
+def make(d: Path, name: str, text: str):
+    doc = Document(); doc.add_paragraph(text); doc.save(str(d / f"{name}.docx"))
+
+def test_bm25_small_corpus_scores_are_positive(tmp_path):
+    make(tmp_path, "A", "Ежегодный отпуск 28 календарных дней")
+    make(tmp_path, "B", "Пароль не короче 12 символов")
+    r = BM25Retriever(str(CONFIGS / "bm25_config.yaml"))
+    r.reindex(str(tmp_path))
+    hits = r.search("сколько дней отпуска", top_k=2)
+    assert hits[0]["doc_id"] == "A"
+    assert hits[0]["score"] > 0      # сейчас, скорее всего, упадёт — это и есть баг с IDF
+```
 
 > ⚠️ **Важно по контракту:**
 > - `POST /index` целиком — **не дольше 5 минут**. Сейчас, по твоему README, E5 на CPU индексирует 30 документов
@@ -95,7 +116,13 @@ Invoke-RestMethod -Method Post http://localhost:8001/search -ContentType "applic
 pytest            # из services/retrieval, venv активирован
 ```
 
-Свои тесты клади в `tests/test_*.py`. В CI они запускаются автоматически.
+Свои юнит-тесты клади в `tests_team/test_*.py` (или `tests/test_*.py`). В CI они запускаются автоматически:
+`tests/` — одним прогоном, каждая папка `tests_*/` — отдельным.
+
+```powershell
+pytest tests_team -o addopts=        # только твои
+pytest tests_team -m "not slow"      # без тестов с моделью E5
+```
 
 ## В Docker
 
@@ -108,6 +135,26 @@ docker compose up -d --build               # весь стек: gateway + retrie
 ```
 
 Сервис доступен на http://localhost:8001, весь стек — на http://localhost:8000.
+
+## Твой этап в пайплайне CI — `eval/pipeline/retrieval.py`
+
+После мержа в `main` CI запускает пайплайн отбора (`eval/run_pipeline.py`). Твой этап — файл
+[eval/pipeline/retrieval.py](../../eval/pipeline/retrieval.py), в нём две функции:
+
+- `select_top(ctx)` → список лучших методов поиска (`RetrievalCandidate`), не больше `ctx.top_n` (по умолчанию 3), лучшие первыми.
+  Они уходят участнику 4, который проверяет все комбинации с топом другого этапа и выбирает победителя.
+- `summary(ctx)` → Markdown-саммари твоих проверок: по каким критериям и почему выбраны эти. Печатается в CI.
+
+Как проверять и по каким критериям выбирать — решаешь ты. **Пока в файле `raise NotImplementedError`, CI красный.**
+Рабочий пример (готовые метрики `eval/suites/` + сравнение с baseline) — `eval/pipeline/examples/retrieval.py`:
+можно скопировать к себе и поправить. Пул кандидатов и наборы
+вопросов — твоя секция в [eval/ci.toml](../../eval/ci.toml). Под рукой: `ctx.pool()`, `ctx.measure(кандидат)`,
+`ctx.search(q, method=...)`, `ctx.state`, `ctx.fail("...")` — подробно в [eval/README.md](../../eval/README.md#пайплайн-отбора).
+
+```powershell
+python eval/run_pipeline.py --stage retrieval               # только твой этап (стек поднят)
+python eval/run_pipeline.py --stage retrieval --limit 5     # быстро
+```
 
 ## Стало лучше или хуже? Твои метрики
 
