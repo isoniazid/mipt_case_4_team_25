@@ -43,7 +43,7 @@ python eval/run_eval.py --stage retrieval --reindex # + переиндексир
 | `--gen-dataset FILE.jsonl` | свой датасет с готовым контекстом для `generation` |
 | `--reindex` | переиндексировать `DATA_DIR` в retrieval-сервисе и замерить время |
 | `--data-dir /data/host/...` | проиндексировать эту папку (путь **внутри контейнера**: `./data` репозитория = `/data/host`) |
-| `--retriever bm25,semantic` | матрица по методам поиска (этапы `retrieval` и `e2e`) |
+| `--retriever bm25,semantic` | матрица по методам поиска (этапы `retrieval` и `e2e`); `all` — все методы, которые отдаёт retrieval-сервис |
 | `--llm-model a,b` | матрица по LLM (этапы `generation` и `e2e`) |
 | `--suites ranking,citations` | посчитать только эти наборы |
 | `--limit 20` | первые N вопросов (быстрая проверка) |
@@ -106,6 +106,21 @@ Invoke-RestMethod -Method Post http://localhost:8000/index
 
 Наборы этапа `e2e`, добавленные для отчёта: `reference` (числа и значимые слова `reference_answer` в ответе) и
 `categories` (HitRate@5 и правильный статус по категориям вопросов — single_hop, multi_hop, unanswerable, …).
+
+## Сравнить варианты между собой: compare.py
+
+run_eval отвечает на вопрос «не стало ли хуже» (каждый вариант против своего baseline). Какой вариант
+**лучше** — сводная таблица `eval/compare.py` по файлам `--out-json`: строки — варианты, столбцы — ключевые
+метрики, лучшее значение в столбце выделено жирным. Её же CI кладёт в Summary запуска.
+
+```powershell
+# одна реализация generation, все методы поиска
+python eval/run_eval.py --retriever all --out-json eval-results.json
+# вторая реализация generation (AlexR) — перезапустить контейнер и прогнать generation и e2e ещё раз
+$env:GENERATION_ENGINE="alexr"; docker compose up -d --no-deps generation
+python eval/run_eval.py --stage generation,e2e --retriever all --out-json eval-results-alexr.json
+python eval/compare.py eval-results.json eval-results-alexr.json --out comparison.md
+```
 
 ## Где писать свои метрики
 
@@ -173,7 +188,18 @@ def evaluate(records, ctx):
 
 ## Baseline: когда и как обновлять
 
-Baseline лежит в `eval/baselines/<этап>/<датасет>.json`. Ключ — `<комбинация>|<профиль>`:
+Baseline лежит в `eval/baselines/<этап>/<датасет>.json`. Ключ — `<вариант>|<профиль>`.
+Вариант run_eval собирает сам из `/health` сервисов — движок, метод поиска, модель:
+
+| Этап | Пример ключа |
+|---|---|
+| retrieval | `engine=team,retriever=semantic\|any` |
+| generation | `engine=alexr,llm=openai/gpt-4.1-mini\|llm` |
+| e2e | `retrieval=team,generation=default,retriever=bm25,llm=extractive\|nollm` |
+
+Поэтому `semantic` не сравнивается с baseline `bm25`, а generation AlexR — с baseline кода команды.
+Без `--retriever`/`--llm-model` в ключ попадают метод и модель по умолчанию.
+
 - у `retrieval` профиль один (`any`) — поиск от LLM не зависит;
 - у `generation` и `e2e` профиль `llm` или `nollm`: с LLM и без неё метрики несравнимы. CI без секретов LLM
   сравнивает с `nollm`.

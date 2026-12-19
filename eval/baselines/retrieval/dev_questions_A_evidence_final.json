@@ -1,5 +1,5 @@
 {
-  "retriever=bm25|any": {
+  "engine=team,retriever=bm25|any": {
     "metrics": {
       "text_evidence_recall@5": 0.8708333333333332,
       "error_rate": 0.0,
@@ -18,7 +18,7 @@
     "git_sha": "117ab93",
     "questions": 200
   },
-  "retriever=semantic|any": {
+  "engine=team,retriever=semantic|any": {
     "metrics": {
       "text_evidence_recall@5": 0.7641666666666667,
       "error_rate": 0.0,

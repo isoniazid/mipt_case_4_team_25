@@ -13,6 +13,7 @@
   python eval/run_eval.py --stage retrieval                 # только поиск (достаточно поднять retrieval-сервис)
   python eval/run_eval.py --stage generation --llm-model openai/gpt-4.1-mini,openai/gpt-4o-mini
   python eval/run_eval.py --retriever bm25,semantic         # baseline-поиск против итогового (retrieval и e2e)
+  python eval/run_eval.py --retriever all                   # все методы, которые отдаёт retrieval-сервис
   python eval/run_eval.py --reindex                         # переиндексировать DATA_DIR и замерить время
   python eval/run_eval.py --data-dir /data/host/dataset_a --dataset путь/к/dev_questions.jsonl
   python eval/run_eval.py --update-baseline                 # записать текущие метрики как новый baseline
@@ -25,7 +26,12 @@
      "relevant_fragment_ids", "answer_must_contain", "answer_must_not_contain"}
 
 Метрики считают наборы eval/suites/<этап>/*.py — свой набор: скопируйте suites/<этап>/_template.py.
-Baseline — eval/baselines/<этап>/<датасет>.json.
+Baseline — eval/baselines/<этап>/<датасет>.json, ключ — вариант + профиль. Вариант собирается из /health,
+поэтому разные движки и методы никогда не сравниваются с чужим baseline:
+  retrieval   engine=team,retriever=semantic|any
+  generation  engine=alexr,llm=openai/gpt-4.1-mini|llm
+  e2e         retrieval=team,generation=alexr,retriever=semantic,llm=openai/gpt-4.1-mini|llm
+Сравнение вариантов между собой (сводная таблица): python eval/compare.py eval-results*.json
 Код выхода: 0 — всё хорошо, 1 — метрики ухудшились или нарушен контракт, 2 — не удалось прогнать.
 Только стандартная библиотека Python 3.10+.
 """
@@ -119,14 +125,42 @@ def load_dataset(path: Path, limit: int | None) -> list[dict]:
     return items[:limit] if limit else items
 
 
-def combos(stage: str, retrievers: list[str], models: list[str]) -> list[dict]:
-    """retrieval зависит только от метода поиска, generation — только от модели, e2e — от обоих."""
-    retrievers = (retrievers if stage in ("retrieval", "e2e") else []) or [""]
-    models = (models if stage in ("generation", "e2e") else []) or [""]
+def stack_info(stage: str, health: dict) -> dict:
+    """Что за стек отвечает на этапе — из /health: движки, доступные методы поиска, модель по умолчанию.
+    Из этого собирается метка варианта (и ключ baseline)."""
+    if stage == "retrieval":
+        methods = health.get("methods") or []
+        return {"engines": f"engine={health.get('engine')}", "methods": methods,
+                "default_method": health.get("default_method") or (methods[0] if methods else None), "default_model": None}
+    if stage == "generation":
+        return {"engines": f"engine={health.get('engine')}", "methods": [], "default_method": None,
+                "default_model": health.get("model") or "extractive"}
+    comps = health.get("components") or {}
+    r, g = comps.get("retrieval") or {}, comps.get("generation") or {}
+    methods = r.get("methods") or []
+    return {"engines": f"retrieval={r.get('engine')},generation={g.get('engine')}", "methods": methods,
+            "default_method": r.get("default_method") or (methods[0] if methods else None),
+            "default_model": g.get("model") or "extractive"}
+
+
+def combos(stage: str, retrievers: list[str], models: list[str], info: dict) -> list[dict]:
+    """retrieval зависит только от метода поиска, generation — только от модели, e2e — от обоих.
+    Пустой список — вариант по умолчанию (в запрос ничего не передаём, но в метке пишем, что это было).
+    retrievers == ["all"] — все методы, которые сервис отдаёт в /health."""
+    if stage in ("retrieval", "e2e"):
+        if retrievers == ["all"]:
+            retrievers = list(info["methods"])
+        rs = [(r, r) for r in retrievers] or [(None, info["default_method"])]
+    else:
+        rs = [(None, None)]
+    if stage in ("generation", "e2e"):
+        ms = [(m, m) for m in models] or [(None, info["default_model"])]
+    else:
+        ms = [(None, None)]
     out = []
-    for r, m in itertools.product(retrievers, models):
-        label = ",".join(x for x in (f"retriever={r}" if r else "", f"llm={m}" if m else "") if x) or "default"
-        out.append({"retriever": r or None, "llm_model": m or None, "label": label})
+    for (r_send, r_name), (m_send, m_name) in itertools.product(rs, ms):
+        parts = [info["engines"], f"retriever={r_name}" if r_name else "", f"llm={m_name}" if m_name else ""]
+        out.append({"retriever": r_send, "llm_model": m_send, "label": ",".join(x for x in parts if x)})
     return out
 
 
@@ -187,7 +221,10 @@ def jsonl_path(base: Path, dataset: Path, combo: str, many: bool) -> Path:
     """Один прогон → ровно base; несколько (датасеты × комбинации) → base.<датасет>.<комбинация>.jsonl."""
     if not many:
         return base
-    slug = "".join(c if c.isalnum() or c in "-_." else "_" for c in combo.replace("retriever=", "").replace("llm=", ""))
+    short = combo
+    for prefix in ("retrieval=", "generation=", "engine=", "retriever=", "llm="):
+        short = short.replace(prefix, "")
+    slug = "".join(c if c.isalnum() or c in "-_." else "_" for c in short)
     return base.with_name(f"{base.stem}.{dataset.stem}.{slug}{base.suffix or '.jsonl'}")
 
 
@@ -292,6 +329,9 @@ def main() -> int:
     ap.add_argument("--wait", type=float, default=240, help="сколько секунд ждать готовности сервисов")
     ap.add_argument("--baseline-dir", type=Path, default=HERE / "baselines")
     ap.add_argument("--update-baseline", action="store_true", help="сохранить текущие метрики как baseline")
+    ap.add_argument("--report-only", action="store_true",
+                    help="эксперимент: посчитать и показать ухудшения, но не валить прогон (код 0). "
+                         "В CI так гоняются альтернативные реализации generation")
     ap.add_argument("--report", type=Path, help="записать отчёт в Markdown")
     ap.add_argument("--out-json", type=Path, help="записать все ответы и метрики в JSON")
     ap.add_argument("--out-jsonl", type=Path,
@@ -334,6 +374,8 @@ def main() -> int:
     retrievers = [x.strip() for x in args.retriever.split(",") if x.strip()]
     models = [x.strip() for x in args.llm_model.split(",") if x.strip()]
     report = ["# Проверка качества RAG\n", f"Коммит `{git_sha() or '?'}`, этапы: {', '.join(stages)}\n"]
+    if args.report_only:
+        report.append("_Режим эксперимента (--report-only): ухудшения показаны, но прогон не валят._\n")
     failed = False
     dump = {"stages": {}}
 
@@ -343,7 +385,10 @@ def main() -> int:
         suites = discover_suites(stage, suites_only)
         print(f"\n=== Этап {stage} ({OWNERS[stage]}): {urls[stage]}, профиль {prof}")
         report.append(f"\n# Этап `{stage}` — {OWNERS[stage]}\n\n{describe(stage, health)}, профиль **{prof}**\n")
-        dump["stages"][stage] = {"health": health, "profile": prof, "index": ctx.index, "runs": []}
+        info = stack_info(stage, health)
+        stage_combos = combos(stage, retrievers, models, info)
+        dump["stages"][stage] = {"health": health, "profile": prof, "index": ctx.index, "engines": info["engines"],
+                                 "metric_meta": {}, "runs": []}
 
         for ds in datasets[stage]:
             items = load_dataset(ds, args.limit)
@@ -351,33 +396,40 @@ def main() -> int:
             baselines = json.loads(baseline_path.read_text(encoding="utf-8")) if baseline_path.exists() else {}
             print(f"Датасет {ds} — {len(items)} вопросов")
 
-            for combo in combos(stage, retrievers, models):
+            for combo in stage_combos:
                 records = run(stage, urls[stage], items, combo, args.top_k)
                 key = f"{combo['label']}|{prof}"
                 base_metrics = (baselines.get(key) or {}).get("metrics", {})
 
-                rows, fails, current = [], [], {}
+                rows, fails, current, run_bad, reasons = [], [], {}, False, []
                 for suite in suites:
                     result = evaluate(suite, records, ctx)
                     for m in result.metrics:
                         current[m.name] = m.value
+                        dump["stages"][stage]["metric_meta"][m.name] = {
+                            "suite": suite.NAME, "fmt": m.fmt, "higher_is_better": m.higher_is_better, "description": m.description}
                         mark, bad = verdict(m, base_metrics.get(m.name))
                         failed |= bad
+                        run_bad |= bad
+                        if bad:
+                            reasons.append(f"{m.name} {mark.removeprefix('❌').strip()}")
                         rows.append(f"| {suite.NAME} | {m.name} | {fmt(m, base_metrics.get(m.name))} | {fmt(m, m.value)} | {mark} | {m.description} |")
                     fails += [f"- **{suite.NAME}**: {f}" for f in result.failures[:15]]
 
                 report.append(f"\n## {stage} · {ds.name} · {combo['label']}\n")
                 if not base_metrics:
-                    report.append(f"_Baseline для `{key}` нет — сравнивать не с чем. Запишите: "
-                                  f"`python eval/run_eval.py --stage {stage} --update-baseline`_\n")
+                    report.append(f"_Baseline для `{key}` нет — сравнивать не с чем. Запишите на том же стеке: "
+                                  f"`python eval/run_eval.py --stage {stage} --update-baseline` (с теми же --retriever/--llm-model)_\n")
                 report += ["| набор | метрика | baseline | сейчас | итог | что значит |", "|---|---|---|---|---|---|", *rows]
                 if fails:
                     report += ["\n<details><summary>Что не так (первые случаи)</summary>\n", *fails, "\n</details>"]
 
-                dump["stages"][stage]["runs"].append({"dataset": str(ds), "combo": combo["label"], "metrics": current,
+                dump["stages"][stage]["runs"].append({"dataset": str(ds), "combo": combo["label"], "baseline_key": key,
+                                                      "metrics": current, "baseline": base_metrics,
+                                                      "failed": run_bad, "fail_reasons": reasons,
                                                       "records": [r.__dict__ for r in records]})
                 if args.out_jsonl and stage == "e2e":
-                    many = len(datasets[stage]) * len(combos(stage, retrievers, models)) > 1
+                    many = len(datasets[stage]) * len(stage_combos) > 1
                     path = jsonl_path(args.out_jsonl, ds, combo["label"], many)
                     path.parent.mkdir(parents=True, exist_ok=True)
                     with path.open("w", encoding="utf-8") as f:
@@ -393,17 +445,24 @@ def main() -> int:
                 baseline_path.write_text(json.dumps(baselines, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 print(f"Baseline записан: {baseline_path}")
 
-    report.append("\n**Итог: " + ("❌ есть ухудшения или нарушения контракта" if failed else "✅ не хуже baseline") + "**\n")
+    verdict_text = "❌ есть ухудшения или нарушения контракта" if failed else "✅ не хуже baseline"
+    if failed and args.report_only:
+        verdict_text += " (эксперимент — прогон не валим)"
+    report.append("\n**Итог: " + verdict_text + "**\n")
     text = "\n".join(report)
     print("\n" + text)
     if args.report:
         args.report.write_text(text, encoding="utf-8")
-    if os.environ.get("GITHUB_STEP_SUMMARY"):
+    # EVAL_STEP_SUMMARY=0 — не писать в Summary запуска GitHub (CI собирает общую сводку через compare.py)
+    if os.environ.get("GITHUB_STEP_SUMMARY") and os.environ.get("EVAL_STEP_SUMMARY", "1") != "0":
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
             f.write(text + "\n")
     if args.out_json:
+        dump["failed"] = failed
+        dump["report_only"] = args.report_only
+        dump["report"] = text
         args.out_json.write_text(json.dumps(dump, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
-    return 1 if failed and not args.update_baseline else 0
+    return 1 if failed and not (args.update_baseline or args.report_only) else 0
 
 
 if __name__ == "__main__":

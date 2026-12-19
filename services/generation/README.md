@@ -13,11 +13,13 @@
 ```
 services/generation/
   app/
+    asgi.py            точка входа контейнера: выбирает реализацию по GENERATION_ENGINE
     main.py            HTTP: /health, /generate                         ← не трогать
     schemas.py         контракт (поля запросов/ответов)                  ← не трогать без согласования
     engine.py          интерфейс движка + выбор (GENERATION_ENGINE)      ← точка подключения
     default_engine.py  рабочий пример: контекст, промпт, цитаты, отказ   ← можно править
     llm.py             клиент OpenAI-совместимого API (ретрай, таймаут)
+    alexr/             защищённый сервис AlexR (GENERATION_ENGINE=alexr) — см. README_ALEXR.md
   prompts/
     system.txt         системный промпт (правила ответа)                 ← можно править
     user.txt           шаблон: {context} и {question}
@@ -37,6 +39,16 @@ class MyEngine(GenerationEngine):
 ```
 
 Чтобы подключить свой движок, добавь ветку в `create_engine()` в `engine.py` и задай `GENERATION_ENGINE=<имя>` в `.env`.
+
+Реализации, которые уже есть (контейнер стартует `uvicorn app.asgi:app`, а `app/asgi.py` выбирает по `GENERATION_ENGINE`):
+
+| `GENERATION_ENGINE` | Что это |
+|---|---|
+| `default` | код команды: `app/main.py` + `default_engine.py` |
+| `alexr` | защищённый сервис AlexR: `app/alexr/` — лимиты тела и очереди, дедлайн запроса, строгий JSON-ответ LLM, проверка цитат и чисел в ответе. Разрешённые модели — `LLM_ALLOWED_MODELS`, лимит частоты — `LLM_REQUESTS_PER_MINUTE` |
+
+CI прогоняет eval для **обеих** реализаций и кладёт сводную таблицу в Summary запуска (см. `docs/CI.md`).
+Тесты AlexR (`tests_alexr/`) CI запускает отдельно: `pytest -o addopts= tests_alexr`.
 
 **Что в зоне участника 2 по плану:** промпты и формирование контекста, проверяемые цитаты, механизм отказа,
 обработка ошибок LLM, повторяемость (temperature 0), защита от инструкций внутри документов.

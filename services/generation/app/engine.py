@@ -43,9 +43,12 @@ class GenerationEngine(ABC):
 
 
 def create_engine() -> GenerationEngine:
-    """Какой движок использовать. GENERATION_ENGINE=default"""
+    """Какой движок использовать. GENERATION_ENGINE=default (alexr запускается через app.asgi)"""
     kind = os.environ.get("GENERATION_ENGINE", "default").strip().lower()
     if kind == "default":
         from .default_engine import DefaultEngine
         return DefaultEngine()
-    raise ValueError(f"Неизвестный GENERATION_ENGINE={kind!r}. Допустимо: default")
+    if kind == "alexr":
+        raise ValueError("GENERATION_ENGINE=alexr — это отдельное приложение: запускайте uvicorn app.asgi:app "
+                         "(так делает Dockerfile), а не app.main:app")
+    raise ValueError(f"Неизвестный GENERATION_ENGINE={kind!r}. Допустимо: default, alexr")

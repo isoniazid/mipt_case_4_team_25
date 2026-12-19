@@ -378,8 +378,8 @@ HTTP 200, локальный ответ, `external_source.status = "unavailable"
 | `MODELS_DIR` | `./models` | Каталог локальных весов (retrieval, например E5) |
 | `DOCS_PATH` | `./data/documents` | *Только Docker:* папка на компьютере, подключаемая как `/data/documents` |
 | `RETRIEVAL_ENGINE` | `simple` | Движок в retrieval-сервисе: `simple` (заглушка) или `team` (код участника 1) |
-| `RETRIEVAL_WITH_TORCH` | `0` | `1` — собрать retrieval-образ с torch (семантический поиск) |
-| `GENERATION_ENGINE` | `default` | Движок в generation-сервисе |
+| `RETRIEVAL_WITH_TORCH` | `0` | `1` — при сборке retrieval-образа подготовить модель E5 (без неё у `team` останется только BM25) |
+| `GENERATION_ENGINE` | `default` | Реализация generation: `default` (код команды) или `alexr` (защищённый сервис AlexR) |
 | `RETRIEVAL_URL` / `GENERATION_URL` | `http://localhost:8001` / `:8002` | Адреса сервисов для gateway без Docker (в compose заданы сами) |
 
 Тонкие параметры gateway (менять только осознанно и до freeze): `CONTEXT_CHUNKS` (6 фрагментов в контексте LLM),
@@ -454,7 +454,7 @@ contracts/                       контракты между gateway и сер
 services/
   retrieval/                     участник 1: FastAPI, движок поиска, тесты, Dockerfile
   generation/                    участник 2: FastAPI, LLM, промпты, тесты, Dockerfile
-eval/                            run_eval.py — метрики против baseline; suites/, datasets/, baselines/
+eval/                            run_eval.py — метрики против baseline, compare.py — сводная таблица вариантов; suites/, datasets/, baselines/
 tests/integration/               интеграционные тесты против запущенного стека (каркас, участник 4)
 docs/CI.md                       как устроены пайплайны
 VERSION, CHANGELOG.md            номер версии и история изменений
