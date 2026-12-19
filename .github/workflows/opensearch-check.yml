@@ -1,0 +1,84 @@
+name: OpenSearch Docker Check
+
+on:
+  push:
+    branches: [Zmeypython_opensearch]
+
+permissions:
+  contents: read
+
+jobs:
+  docker-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      DOCS_PATH: ./data/demo
+      RETRIEVAL_WITH_TORCH: "1"
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check Docker Compose
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.opensearch.yml --profile opensearch config --quiet
+
+      - name: Build and start
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.opensearch.yml --profile opensearch up -d --build retrieval
+
+      - name: Check Retrieval
+        run: |
+          python - <<'PY'
+          import json
+          import time
+          import urllib.request
+
+          url = "http://localhost:8001"
+
+          def request(path, body=None):
+              data = None if body is None else json.dumps(body).encode()
+              req = urllib.request.Request(
+                  url + path,
+                  data=data,
+                  headers={"Content-Type": "application/json"}
+              )
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  return json.load(response)
+
+          for _ in range(120):
+              try:
+                  health = request("/health")
+                  if health["index_ready"]:
+                      break
+              except Exception:
+                  pass
+              time.sleep(2)
+          else:
+              raise RuntimeError("Retrieval is not ready")
+
+          print(health)
+          assert health["engine"] == "opensearch"
+          assert health["documents_indexed"] > 0
+          assert set(health["methods"]) == {"bm25", "semantic"}
+
+          for method in ["bm25", "semantic"]:
+              result = request("/search", {
+                  "question": "Пароль и информационная безопасность",
+                  "method": method,
+                  "top_k": 3
+              })
+              assert result["method"] == method
+              assert result["results"]
+              print(method, "PASS")
+          PY
+
+      - name: Container logs
+        if: always()
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.opensearch.yml --profile opensearch logs --no-color --tail 200
+
+      - name: Cleanup
+        if: always()
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.opensearch.yml --profile opensearch down -v

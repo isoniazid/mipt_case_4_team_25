@@ -58,6 +58,9 @@ services:
       DATA_DIR: /data/documents
       INDEX_DIR: /data/index
       MODELS_DIR: /models
+      RETRIEVAL_ENGINE: ${RETRIEVAL_ENGINE:-team}
+      OPENSEARCH_URL: ${OPENSEARCH_URL:-http://opensearch:9200}
+      OPENSEARCH_INDEX_PREFIX: ${OPENSEARCH_INDEX_PREFIX:-rag-retrieval}
       SEMANTIC_ENABLED: ${SEMANTIC_ENABLED:-true}
       RETRIEVAL_DEFAULT_METHOD: ${RETRIEVAL_DEFAULT_METHOD:-}
     ports:
@@ -116,7 +119,32 @@ services:
         ollama pull ${OLLAMA_LLM_MODEL:-qwen2.5:3b}
     restart: "no"
 
+
+  # OpenSearch для хранения поисковых индексов.
+  opensearch:
+    image: opensearchproject/opensearch:2.19.0
+    profiles: ["opensearch"]
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      cluster.name: rag-retrieval
+      node.name: retrieval-node
+      node.store.allow_mmap: "false"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      DISABLE_SECURITY_PLUGIN: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms2g -Xmx2g"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+
 volumes:
+  opensearch-data:
+    name: rag-opensearch-data
   retrieval-index:
     name: rag-retrieval-index
   ollama-models:
