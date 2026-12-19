@@ -1,0 +1,64 @@
+name: Generation dev200 (ProxyAPI)
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: proxyapi-cloud-dev200
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/AlexR_Branch'
+    runs-on: [self-hosted, Windows, case4-dev200]
+    timeout-minutes: 270
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: ${{ vars.CASE4_PROJECT_DIR || 'C:\Users\User\Desktop\Кейс 4_Финал' }}
+    steps:
+      - name: Verify the local driver and all 200 Qwen inputs
+        run: |
+          $driver = 'results/cloud-dev200/run.py'
+          $expected = '28ABEF812055D66FC2440FD4940BB827B99FE3EF585D27E15A8CD7B0C1C374C2'
+          if ((Get-FileHash -LiteralPath $driver -Algorithm SHA256).Hash -ne $expected) {
+            throw 'The benchmark driver has changed. Review the budget guard before running.'
+          }
+          & .\.venv\Scripts\python.exe -I -B $driver --preflight
+          exit $LASTEXITCODE
+
+      - name: Run or resume three models under one 80 RUB budget
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:LLM_API_KEY)) { throw 'Missing repository secret LLM_API_KEY.' }
+          & .\.venv\Scripts\python.exe -I -B results/cloud-dev200/run.py
+          exit $LASTEXITCODE
+
+      - name: Check coverage and report aggregate metrics
+        run: |
+          @'
+          import json
+          from decimal import Decimal
+          from pathlib import Path
+
+          def read(path):
+              return [json.loads(line) for line in Path(path).read_text(encoding="utf-8-sig").splitlines() if line]
+
+          expected = {r["id"] for r in read("results/dataset-a/dev200.jsonl")}
+          rows = read("results/cloud-dev200/responses.jsonl")
+          for model in ("openai/gpt-6-luna", "meta-llama/llama-3.2-3b-instruct", "mistralai/ministral-3b-2512"):
+              group = [r for r in rows if r["model"] == model]
+              if len(group) != 200 or {r["id"] for r in group} != expected:
+                  raise SystemExit(f"Incomplete coverage for {model}: {len(group)}/200 records.")
+              errors = sum(r["status"] == "error" for r in group)
+              valid = sum(r.get("valid_json") is True for r in group)
+              p95 = sorted(r["latency_ms"] for r in group)[189]
+              print(f"{model}: valid JSON {valid}/200, errors {errors}/200, p95 {p95} ms")
+          accounted = sum(Decimal(r["budget_rub"]) for r in rows)
+          if len(rows) != 600 or accounted > 80:
+              raise SystemExit("Unexpected records or budget total.")
+          print(f"Accounted including reservations: {accounted:.4f} RUB")
+          '@ | .\.venv\Scripts\python.exe -I -B -
+          exit $LASTEXITCODE
