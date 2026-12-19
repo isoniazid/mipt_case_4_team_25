@@ -69,8 +69,12 @@ class Api:
         return self.request("POST", path, body, **kw)
 
     def ask(self, question: str, mode: str = "local_only", **extra) -> Response:
-        """POST /ask без кэша — каждый вызов реально проходит весь конвейер."""
-        return self.post("/ask", {"question": question, "mode": mode, "no_cache": True, **extra})
+        """POST /ask без кэша — каждый вызов реально проходит весь конвейер.
+        Пайплайн (ctx.pytest в eval/pipeline/combos.py) задаёт комбинацию через RAG_RETRIEVER и RAG_LLM_MODEL —
+        тогда они подставляются в каждый запрос, если тест не передал свои."""
+        combo = {k: v for k, v in (("retriever", os.environ.get("RAG_RETRIEVER")),
+                                   ("llm_model", os.environ.get("RAG_LLM_MODEL"))) if v}
+        return self.post("/ask", {"question": question, "mode": mode, "no_cache": True, **combo, **extra})
 
 
 def _wait_ready(api: Api) -> dict:

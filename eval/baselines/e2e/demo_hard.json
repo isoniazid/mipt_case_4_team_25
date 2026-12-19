@@ -1,36 +1,4 @@
 {
-  "retrieval=simple,generation=default,retriever=bm25,llm=extractive|nollm": {
-    "metrics": {
-      "status_accuracy": 0.7857142857142857,
-      "refusal_recall": 0.0,
-      "false_refusal_rate": 0.0,
-      "source_hit": 0.9090909090909091,
-      "keyword_recall": 0.7692307692307693,
-      "evidence_recall": null,
-      "distractor.hit_rate@5": 1.0,
-      "distractor.status_accuracy": 1.0,
-      "multi_hop.hit_rate@5": 1.0,
-      "multi_hop.status_accuracy": 1.0,
-      "near_topic_no_answer.status_accuracy": 0.0,
-      "paraphrase.hit_rate@5": 1.0,
-      "paraphrase.status_accuracy": 1.0,
-      "table.hit_rate@5": 1.0,
-      "table.status_accuracy": 1.0,
-      "contract_violations": 0.0,
-      "error_rate": 0.0,
-      "latency_p50": 0.014762200007680804,
-      "latency_p95": 0.032449299993459135,
-      "latency_max": 0.032449299993459135,
-      "numbers_recall": 0.75,
-      "content_recall": 0.7528138528138527,
-      "hit_rate@5": 1.0,
-      "recall@5": 1.0,
-      "mrr@5": 0.9545454545454546
-    },
-    "updated_at": "2026-12-18T19:16:48+00:00",
-    "git_sha": "5afc0b8",
-    "questions": 14
-  },
   "retrieval=team,generation=alexr,retriever=bm25,llm=openai/gpt-4.1-mini|llm": {
     "metrics": {
       "status_accuracy": 0.7857142857142857,

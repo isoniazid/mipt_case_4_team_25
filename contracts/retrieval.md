@@ -9,7 +9,7 @@
 {
   "status": "ok",
   "service": "retrieval",
-  "engine": "simple",
+  "engine": "team",
   "index_ready": true,
   "documents_indexed": 3,
   "chunks_indexed": 9,

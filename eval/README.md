@@ -15,6 +15,74 @@
 После каждого мержа в `main` всё это запускает CI, отчёт — в Summary запуска на вкладке Actions
 (три раздела, по одному на этап). Нужен только Python 3.10+, сторонние библиотеки не нужны.
 
+## Пайплайн отбора
+
+CI после мержа в `main` запускает `python eval/run_pipeline.py` — отбор лучшей комбинации RAG в три этапа:
+
+```
+этап 1 · retrieval  (участник 1, Иннокентий)  pipeline/retrieval.py   select_top → топ-3 метода поиска ─┐
+этап 2 · generation (участник 2, Александр)   pipeline/generation.py  select_top → топ-3 «реализация × модель» ─┤
+                                                                                                         ▼
+этап 3 · комбинации (участник 4, Егор)        pipeline/combos.py  evaluate(каждая комбинация) → pick_winner → 🏆
+```
+
+После каждого этапа печатается его `summary()` — в логе и в Summary запуска CI. Что проверять и как выбирать —
+решает владелец этапа.
+
+**Каркас сам валит CI**, если выбранный в топ кандидат или победитель хуже своего baseline или нарушает
+жёсткий порог метрики (по тому, что намерил `ctx.measure()`), если победитель не прошёл проверки участника 4
+(`passed=False`) или упал любой `ctx.pytest()`. Отключить это из кода этапа нельзя.
+
+**Пока этап не заполнен, CI красный:** в каркасе функции этапов — `raise NotImplementedError`. Рабочие примеры
+на готовых метриках `suites/<этап>/` с проверкой baseline лежат в `pipeline/examples/` — можно скопировать
+в свой файл и поправить. Если этап 1 или 2 не заполнен, этап 3 всё равно гоняется — на всём пуле кандидатов.
+
+### Что пишет каждый
+
+| Кто | Файл | Функции | Вход → выход |
+|---|---|---|---|
+| участник 1 | `pipeline/retrieval.py` | `select_top(ctx)` | → `list[RetrievalCandidate]` — до `ctx.top_n` методов, лучшие первыми |
+| | | `summary(ctx)` | → Markdown: критерии и почему выбраны эти |
+| участник 2 | `pipeline/generation.py` | `select_top(ctx)` | → `list[GenerationCandidate]` (реализация + модель) |
+| | | `summary(ctx)` | → Markdown |
+| участник 4 | `pipeline/combos.py` | `evaluate(combo, ctx)` | `Combo` (метод + реализация + модель, подаётся автоматически) → `ComboResult`: свои метрики, `passed`, `problems` |
+| | | `pick_winner(results, ctx)` | все `ComboResult` → победитель или `None` (тогда CI красный) |
+| | | `summary(results, winner, ctx)` | → Markdown |
+
+Пулы кандидатов и наборы вопросов — в своей секции [ci.toml](ci.toml) (`[retrieval]`, `[generation]`, `[combos]`);
+туда же можно добавлять свои ключи — в коде они в `ctx.config`. `top_n` — сколько кандидатов идёт на этап 3.
+
+### Что умеет `ctx` (каркас `pipeline/kit.py`, его не правим)
+
+| Метод | Что делает |
+|---|---|
+| `ctx.pool()` | кандидаты из своей секции конфига (retrieval: методы, `"all"` — все из `/health`; generation: каждая реализация × каждая модель) |
+| `ctx.measure(вариант)` | прогнать готовые метрики `suites/<этап>/` по своим наборам и сравнить с baseline → `[Measurement]` по набору: `.metrics`, `.get("hit_rate@5")`, `.regressions` (хуже baseline), `.failures` (вопросы-провалы), `.records` (ответы) |
+| `ctx.search(q, method=)`, `ctx.generate(q, fragments, model=, engine=)`, `ctx.ask(q, combo)` | прямые запросы к сервисам, если считаете по-своему |
+| `ctx.use_engine("alexr")` | перезапустить generation-сервис с другой реализацией (`measure`, `generate`, `ask` делают это сами) |
+| `ctx.index(папка)` | переиндексировать (по умолчанию — `documents` из конфига) |
+| `ctx.pytest(combo, "tests/integration", "-m", "combo")` | pytest на комбинации: `api.ask()` сам подставит её метод и модель (участник 4) |
+| `ctx.state` | словарь — сохраните в `select_top`/`evaluate`, что нужно `summary` |
+| `ctx.log()`, `ctx.warn()`, `ctx.fail()` | сообщение; предупреждение (аннотация в CI); провал этапа — CI красный |
+| `kit.table()`, `kit.pct()`, `kit.mean()` | помощники для таблиц в саммари |
+
+### Запуск
+
+```powershell
+python eval/run_pipeline.py --dry-run               # проверить конфиг, показать план
+python eval/run_pipeline.py                         # весь пайплайн, как в CI (стек поднят)
+python eval/run_pipeline.py --stage retrieval       # только свой этап (участник 1)
+python eval/run_pipeline.py --stage generation      # участник 2
+python eval/run_pipeline.py --stage combos          # участник 4: топы — из прошлого прогона или весь пул
+python eval/run_pipeline.py --limit 5               # первые 5 вопросов — быстро, без сравнения с baseline
+python eval/run_pipeline.py --update-baseline       # записать baseline всем прогнанным вариантам
+python eval/run_pipeline.py --examples              # незаполненные этапы — из pipeline/examples/ (CI так не делает)
+```
+
+Отчёт — `eval/results/pipeline-report.md`, данные (топы, метрики комбинаций, победитель) — `eval/results/pipeline.json`.
+Новый вариант без baseline помечается `🆕` и сам по себе ничего не валит; чтобы он начал проверяться —
+`--update-baseline` с той же `LLM_MODEL`, что в CI, и коммит `eval/baselines/`.
+
 ## Запуск
 
 ```powershell
