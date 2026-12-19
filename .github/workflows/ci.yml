@@ -108,6 +108,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Тесты алгоритма отбора Retrieval
+        run: |
+          pip install pytest
+          python -m pytest eval/tests/test_retrieval_pipeline.py -v
       - name: Конфиг пайплайна (eval/ci.toml)
         run: python eval/run_pipeline.py --dry-run
       - name: .env для стека (LLM — только если задана)
