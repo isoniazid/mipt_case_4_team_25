@@ -7,6 +7,7 @@ from collections import deque
 import httpx
 
 from .admission import setting
+from .tokens import token_counter
 
 log = logging.getLogger("generation.llm")
 
@@ -94,12 +95,27 @@ class LlmClient:
                 or self.token_limit_field not in {"max_tokens", "max_completion_tokens"}
                 or self.context_tokens <= self.max_tokens + 256):
             raise ValueError("Некорректные параметры генерации.")
+        tokenizer = (os.environ.get("LLM_TOKENIZER") or "").strip()
+        self.counters = {m: token_counter(m, tokenizer if m == self.model else "")
+                         for m in self.models if m and self.configured}
 
     @property
     def configured(self) -> bool:
         return bool(self.base_url and self.model)
 
-    async def chat(self, system: str, user: str, model: str | None, schema: dict, deadline: float) -> str:
+    def request_body(self, model: str, system: str, schema: dict) -> dict:
+        if model not in self.models:
+            raise LlmError("Модель не разрешена для Generation.", "model_policy")
+        body = {"model": model, "temperature": self.temperature, self.token_limit_field: self.max_tokens,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": ""}]}
+        if self.response_format == "json_schema":
+            body["response_format"] = {"type": "json_schema",
+                                       "json_schema": {"name": "grounded_answer", "strict": True, "schema": schema}}
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
+        return body
+
+    async def chat(self, body: dict, deadline: float) -> str:
         clock = asyncio.get_running_loop().time
         ticket = None
         failed = None
@@ -108,16 +124,6 @@ class LlmClient:
             if (not self.configured or url.scheme not in {"http", "https"} or not url.host
                     or url.userinfo or url.query or url.fragment):
                 raise LlmError("Проверьте LLM_BASE_URL и LLM_MODEL.", "configuration")
-            model = model or self.model
-            if model not in self.models:
-                raise LlmError("Модель не разрешена для Generation.", "model_policy")
-            body = {"model": model, "temperature": self.temperature, self.token_limit_field: self.max_tokens,
-                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
-            if self.response_format == "json_schema":
-                body["response_format"] = {"type": "json_schema",
-                                           "json_schema": {"name": "grounded_answer", "strict": True, "schema": schema}}
-            if self.reasoning_effort:
-                body["reasoning_effort"] = self.reasoning_effort
             headers = {"Accept-Encoding": "identity"}
             if self.api_key:
                 headers["Authorization"] = f"Bearer {self.api_key}"

@@ -1,6 +1,8 @@
 import asyncio
 import json
+import logging
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -34,23 +36,69 @@ class Generation(TeamGeneration):
     failure_reason: str | None = None
 
 
-def build_context(question: str, fragments: list[Fragment], budget: int) -> dict:
-    data = {"question": question, "fragments": []}
-    remaining = budget - len(json.dumps(data, ensure_ascii=False).encode())
-    for i, f in enumerate(fragments):
-        share = remaining // (len(fragments) - i)
-        limit = min(len(f.text), share)
-        while limit > 0:
-            item = {"source_id": f.id, "source_type": f.source_type, "text": f.text[:limit]}
-            size = len(json.dumps(item, ensure_ascii=False).encode()) + 2
-            if size <= share:
-                data["fragments"].append(item)
-                remaining -= size
-                break
-            limit = limit * share // size
+def fitting_prefix(text: str, fits: Callable[[str], bool]) -> str:
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if fits(text[:mid]):
+            lo = mid
         else:
-            raise LlmError("Контекст превышает бюджет LLM.")
-    return data
+            hi = mid - 1
+    prefix = text[:lo].rstrip()
+    # Prefer a complete sentence or word close to the token-limited cut.
+    start = len(prefix) * 3 // 4
+    for boundary in (r"[.!?](?=\s)|\n", r"\s"):
+        ends = list(re.finditer(boundary, prefix[start:]))
+        if ends:
+            prefix = prefix[:start + ends[-1].end()].rstrip()
+            break
+    return prefix
+
+
+def build_context(question: str, fragments: list[Fragment], template: str, body: dict,
+                  count: Callable[[str], int], window: int, output_tokens: int) -> dict[int, tuple[str, int]]:
+    reserve = 256  # provider-specific chat framing and structured output overhead
+    budget = window - output_tokens - reserve
+    items = [{"source_id": f.id, "source_type": f.source_type, "text": f.text} for f in fragments]
+    selected = items.copy()
+
+    def measure():
+        data = {"question": question, "fragments": [item for item in selected if item is not None]}
+        body["messages"][-1]["content"] = template.replace("{payload}", json.dumps(data, ensure_ascii=False))
+        return count(json.dumps(body, ensure_ascii=False, separators=(",", ":")))
+
+    tokens = measure()
+    if tokens > budget:
+        selected = [None] * len(items)
+        tokens = measure()
+        if tokens <= budget:
+            skipped = []
+            for i, item in enumerate(items):
+                selected[i] = item
+                if measure() > budget:
+                    selected[i] = None
+                    skipped.append(i)
+
+            # Fill the remainder with at most one prefix, preserving retrieval order.
+            for i in skipped:
+                def fits(prefix):
+                    selected[i] = {**items[i], "text": prefix}
+                    return measure() <= budget
+
+                prefix = fitting_prefix(items[i]["text"], fits)
+                if prefix and fits(prefix):
+                    break
+                selected[i] = None
+            tokens = measure()
+
+    visible = {f.id: (f.text, len(item["text"])) for f, item in zip(fragments, selected) if item}
+    shortened = sum(length < len(text) for text, length in visible.values())
+    logging.getLogger("generation.context").info(
+        "prompt_tokens_estimate=%d window=%d output_reserve=%d framing_reserve=%d included=%d excluded=%d shortened=%d",
+        tokens, window, output_tokens, reserve, len(visible), len(items) - len(visible), shortened)
+    if not visible or tokens > budget:
+        raise LlmError("Контекст превышает бюджет LLM.", "context_budget")
+    return visible
 
 
 def verify(reply: Reply, visible: dict[int, tuple[str, int]], model: str | None) -> Generation:
@@ -129,14 +177,11 @@ class DefaultEngine:
 
         used_model = model or self.llm.model
         try:
-            schema = Reply.model_json_schema()
-            budget = self.llm.context_tokens - self.llm.max_tokens - 256
-            budget -= len((self.system_prompt + self.user_template + json.dumps(schema)).encode())
-            data = build_context(question, fragments, budget)
-            visible = {f.id: (f.text, len(item["text"])) for f, item in zip(fragments, data["fragments"])}
-            payload = json.dumps(data, ensure_ascii=False)
-            raw = await self.llm.chat(self.system_prompt, self.user_template.replace("{payload}", payload),
-                                      used_model, schema, end)
+            body = self.llm.request_body(used_model, self.system_prompt, Reply.model_json_schema())
+            visible = await asyncio.to_thread(build_context, question, fragments, self.user_template, body,
+                                              self.llm.counters[used_model], self.llm.context_tokens,
+                                              self.llm.max_tokens)
+            raw = await self.llm.chat(body, end)
             reply = Reply.model_validate_json(raw, strict=True)
             result = verify(reply, visible, used_model)
             if clock() >= end:
