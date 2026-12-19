@@ -177,3 +177,43 @@ python eval/run_eval.py --stage retrieval --dataset путь\к\dev_questions_A_
 `eval/baselines/retrieval/*.json` в тот же PR: новая планка станет обязательной для CI.
 Формат твоей dev-выборки (`expected_doc_ids`, `expected_evidence`) eval понимает как есть.
 Подробности — в [`eval/README.md`](../../eval/README.md).
+
+## Запуск с OpenSearch
+
+Запуск всего стека из корня репозитория:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.opensearch.yml --profile opensearch up -d --build
+```
+
+Запуск только Retrieval и OpenSearch:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.opensearch.yml --profile opensearch up -d --build retrieval
+```
+
+Остановка с сохранением индексов:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.opensearch.yml --profile opensearch down
+```
+
+Не используйте down -v, если необходимо сохранить индексы.
+
+| Переменная | Значение по умолчанию |
+|---|---|
+| RETRIEVAL_ENGINE | team |
+| OPENSEARCH_URL | http://opensearch:9200 (Docker) |
+| OPENSEARCH_INDEX_PREFIX | rag-retrieval |
+
+Дополнительная конфигурация автоматически выбирает движок
+opensearch и ожидает готовности OpenSearch.
+
+Индексы хранятся в Docker volume rag-opensearch-data.
+
+Тестовая конфигурация: один узел, JVM heap 2 ГБ,
+mmap и встроенная защита отключены.
+Порт OpenSearch наружу не опубликован.
+
+Результаты экспериментов:
+[Отчёт OpenSearch](../../retrieval/integration_eval/opensearch/README.md).
