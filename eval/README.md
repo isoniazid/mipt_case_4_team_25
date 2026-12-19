@@ -49,6 +49,7 @@ python eval/run_eval.py --stage retrieval --reindex # + переиндексир
 | `--limit 20` | первые N вопросов (быстрая проверка) |
 | `--update-baseline` | записать текущие метрики как новый baseline |
 | `--report r.md`, `--out-json r.json` | отчёт в Markdown и все ответы в JSON (для разбора ошибок) |
+| `--out-jsonl run.jsonl` | ответы этапа `e2e` в формате контракта (О5, раздел 7): строка на вопрос `{id, question, status, answer, sources, retrieved, external_source, latency_ms}`. Несколько датасетов/комбинаций → `run.<датасет>.<комбинация>.jsonl` |
 | `--base-url`, `--retrieval-url`, `--generation-url` | другие адреса (по умолчанию `localhost:8000/8001/8002`) |
 
 ### Примеры
@@ -63,6 +64,48 @@ python eval/run_eval.py --stage generation --llm-model openai/gpt-4.1-mini,opena
 # Участник 4: матрица «поиск × LLM» на всём конвейере
 python eval/run_eval.py --stage e2e --retriever bm25,semantic --llm-model openai/gpt-4.1-mini,openai/gpt-4o-mini --report matrix.md
 ```
+
+## Dataset A и отчёт: baseline против итога, матрица, разбор ошибок (участник 4)
+
+Документы Dataset A в репозиторий не кладём (`data/dataset_a/` в `.gitignore`): распакуйте архив организаторов так,
+чтобы получилось `data/dataset_a/documents/*.docx` — в контейнере это `/data/host/dataset_a/documents`.
+
+| Датасет | Что это | Вопросов |
+|---|---|---|
+| `datasets/test_A.jsonl` | контрольные вопросы организаторов (`eval_questions_A.jsonl`) с `reference_answer` | 30 |
+| `datasets/dev_A.jsonl` | dev-выборка участника 1 с разметкой доказательств (`expected_evidence`) | 200 |
+| `datasets/demo.jsonl` | demo-корпус: «ничего не сломалось» (CI) | 15 |
+| `datasets/demo_hard.jsonl` | demo-корпус: ложные кандидаты, перефразы, таблицы, два документа, отказы на близкие темы (CI) | 14 |
+
+```powershell
+# 0. Git Bash переписывает пути вида /data/...; в Git Bash добавьте MSYS_NO_PATHCONV=1, в PowerShell не нужно.
+# 1. Прогон: индексируем Dataset A и гоняем baseline (bm25) и итоговый метод, ответы — в JSON и JSONL по контракту
+python eval/run_eval.py --stage retrieval,e2e --data-dir /data/host/dataset_a/documents `
+  --dataset eval/datasets/test_A.jsonl --dataset eval/datasets/dev_A.jsonl `
+  --retriever bm25,semantic --report A.md --out-json A.json --out-jsonl A.jsonl
+
+# 2. LLM-судья: оценка 0/1/2 к reference_answer (как у экспертов) и «подтверждён ли ответ источниками»
+python eval/analyze.py judge A.json --report A_judge.md          # → A.judged.json
+
+# 3. Сводная таблица «baseline против итога» (или матрица «поиск × LLM», если гоняли --llm-model a,b)
+python eval/analyze.py compare A.judged.json --out A_compare.md
+
+# 4. Разбор 5–10 характерных ошибок с причиной и тем, чей этап чинить
+python eval/analyze.py errors A.judged.json --limit 10 --out A_errors.md
+
+# 5. Вернуть стенд на исходный корпус
+Invoke-RestMethod -Method Post http://localhost:8000/index
+```
+
+Причины в `errors`: нужный документ не найден в top-5 (поиск) · найден, но система отказалась · ответ сослался не на тот
+документ · ответ без ключевых фактов (числа эталона / `answer_must_contain`) · ответ вместо отказа · внешний источник
+не сработал · технический сбой. Без LLM ответ — это найденный фрагмент, поэтому причины про содержание ответа имеют
+смысл только в прогоне с LLM (профиль `llm`).
+
+Результаты прогонов и разбор ошибок для отчёта: [reports/](reports/) (первый — [dataset_A_2026-12-18.md](reports/dataset_A_2026-12-18.md)).
+
+Наборы этапа `e2e`, добавленные для отчёта: `reference` (числа и значимые слова `reference_answer` в ответе) и
+`categories` (HitRate@5 и правильный статус по категориям вопросов — single_hop, multi_hop, unanswerable, …).
 
 ## Где писать свои метрики
 
@@ -148,5 +191,5 @@ python eval/run_eval.py --stage generation,e2e --update-baseline
 Remove-Item Env:LLM_BASE_URL; docker compose up -d generation        # вернуть LLM
 ```
 
-Demo-датасеты маленькие (3 документа): это проверка, что ничего не сломалось, а не оценка качества.
+Demo-корпус маленький (7 документов, `scripts/make_demo_docs.py`): это проверка, что ничего не сломалось, а не оценка качества.
 Настоящие цифры получайте на Dataset A и dev-выборке участника 1.

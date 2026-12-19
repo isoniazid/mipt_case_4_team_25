@@ -23,9 +23,20 @@ pytest tests/integration -v
 
 | Файл | Что внутри |
 |---|---|
-| `conftest.py` | фикстуры: `api` (HTTP-клиент), `health` (ответ `/health` на старте), `needs_llm`, `expected_external_status` |
+| `conftest.py` | фикстуры: `api` (HTTP-клиент), `health` (ответ `/health` на старте), `needs_llm`, `expected_external_status`, `corpus_doc_ids` (doc_id корпуса с диска), `demo_corpus` (пропуск, если стек не на `data/demo`), `demo_questions`, `temp_corpus` (временный корпус в `./data/_itest_*` с возвратом исходного) |
+| `checks.py` | проверки формы ответа по контракту: `ask_problems`, `doc_id_problems`, `error_body_problems` |
 | `pytest.ini` | маркеры `external_failure` и `slow` |
-| `test_smoke.py` | один пример: стек жив. Остальное — твоё |
+| `test_smoke.py` | стек жив |
+| `test_health.py` | п. 1: поля `/health` |
+| `test_index.py` | п. 2 + желательное: `/index` без тела и с `{}`, лимит 300 с, смена корпуса и подпапки, кэш после переиндексации, 400 на несуществующую папку и битый JSON, битые файлы → `issues` |
+| `test_ask_contract.py` | пп. 3, 4, 8: форма ответа в обоих режимах, `doc_id`, `top_k`, режим по умолчанию, ≤ 60 с, все вопросы demo-датасета |
+| `test_bad_requests.py` | п. 9: кривые запросы → 400 + `error_message` |
+| `test_refusals.py` | п. 5: отказы на вопросах не по базе (`needs_llm`) |
+| `test_external.py` | п. 6: живая Википедия; сбой и `EXTERNAL_ENABLED=false` (маркер `external_failure`) |
+| `test_repeatability.py` | п. 7: 10 вопросов × 3 прогона (свой набор — `RAG_REPEAT_DATASET=файл.jsonl`) |
+
+Холодный старт ≤ 3 минут pytest не мерит — для этого нужен отдельный шаг CI (время от `docker compose up` до `index_ready`), его пока нет.
+Без интернета: `$env:RAG_NO_INTERNET="1"` — пропустит тест живой Википедии. Долгие тесты переиндексации: `-m "not slow"`.
 
 Клиент `api`:
 

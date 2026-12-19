@@ -39,3 +39,9 @@ docker/*.tar
 !.vscode/extensions.json
 .DS_Store
 Thumbs.db
+
+# временные корпуса интеграционных тестов (tests/integration, фикстура temp_corpus)
+data/_itest_*/
+
+# Корпус Dataset A (выдаётся организаторами, в репозиторий не кладём): положите документы в data/dataset_a/documents
+data/dataset_a/

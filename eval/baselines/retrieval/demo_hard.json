@@ -1,0 +1,20 @@
+{
+  "default|any": {
+    "metrics": {
+      "error_rate": 0.0,
+      "search_latency_p50": 0.0030682000215165317,
+      "search_latency_p95": 0.02796379997744225,
+      "hit_rate@1": 0.9090909090909091,
+      "hit_rate@3": 1.0,
+      "hit_rate@5": 1.0,
+      "hit_rate@10": 1.0,
+      "recall@5": 1.0,
+      "recall@10": 1.0,
+      "mrr@10": 0.9545454545454546,
+      "ndcg@5": 0.966448159415587
+    },
+    "updated_at": "2026-12-18T19:16:46+00:00",
+    "git_sha": "5afc0b8",
+    "questions": 14
+  }
+}
