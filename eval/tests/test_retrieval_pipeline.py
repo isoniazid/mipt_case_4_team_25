@@ -13,7 +13,7 @@ from pipeline.kit import RetrievalCandidate, Measurement
 
 
 # Создаём тестовый контекст с заранее заданными метриками.
-class TestContext:
+class MockContext:
 
     def __init__(self, data, top_n=3):
         self.data = data
@@ -63,7 +63,7 @@ def measurement(
 
 # Вспомогательная функция проверки порядка кандидатов.
 def check(name, data, expected, top_n=3, failed=False):
-    ctx = TestContext(data, top_n)
+    ctx = MockContext(data, top_n)
     selected = select_top(ctx)
     actual = [c.method for c in selected]
 
