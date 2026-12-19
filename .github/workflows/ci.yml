@@ -11,7 +11,12 @@
 #                  Пулы кандидатов и наборы вопросов — eval/ci.toml. Отчёт — в Summary и в артефакте eval-report.
 #                  + сценарий «внешний источник упал» (тесты с маркером external_failure).
 #
-# LLM (Settings → Secrets and variables → Actions). Без неё — профиль «nollm».
+# Любой провал — шаг красный, следующие шаги не идут, CI красный: упал тест, этап пайплайна не заполнен,
+# выбранный кандидат или победитель хуже baseline / нарушает порог метрики, упал pytest на комбинации,
+# нет победителя, нет тестов сбоя внешнего источника, не настроена LLM. Исключений и предупреждений-вместо-
+# падений нет: упал pytest сервиса — интеграция и пайплайн не запускаются.
+#
+# LLM (Settings → Secrets and variables → Actions) — обязательна, без неё CI красный.
 #   Secrets:   LLM_API_KEY — единственное секретное значение
 #   Variables: LLM_BASE_URL, LLM_MODEL — НЕ секреты: значение секрета GitHub заменяет на *** везде в логах
 #              и Summary, и имя модели в отчётах превратилось бы в ***. (Старые секреты с этими именами
@@ -92,10 +97,7 @@ jobs:
 
   integration:
     name: Интеграция + отбор комбинации
-    needs: [gateway, services]
-    # Идёт, даже если упал pytest сервиса (например, «нет юнит-тестов движка поиска»): CI всё равно красный,
-    # но остальные видят свои результаты пайплайна. Без собранного gateway стек не поднять — тогда не идёт.
-    if: ${{ !cancelled() && needs.gateway.result == 'success' }}
+    needs: [gateway, services]   # упал любой pytest сервиса или сборка — интеграция и пайплайн не идут
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -126,36 +128,30 @@ jobs:
             echo "LLM_REQUESTS_PER_MINUTE=120"
             echo "LLM_REQUESTS_PER_DAY=0"
           } > .env
-          if [ -n "$LLM_BASE_URL" ]; then echo "LLM: подключена (${LLM_MODEL}; матрица: ${models:-только она})"; else echo "LLM: не задана (Variables LLM_BASE_URL, LLM_MODEL + Secret LLM_API_KEY) — профиль nollm"; fi
+          # Без LLM пайплайн мерил бы заглушку (extractive) и тесты LLM пропускались бы — это не проверка
+          if [ -z "$LLM_BASE_URL" ] || [ -z "$LLM_API_KEY" ] || [ -z "$LLM_MODEL" ]; then
+            echo "::error::LLM не настроена: нужны Variables LLM_BASE_URL, LLM_MODEL и Secret LLM_API_KEY (docs/CI.md)"; exit 1
+          fi
+          echo "LLM: ${LLM_MODEL}; модели пайплайна: ${models:-только она}"
       - name: Сборка и запуск стека
         run: |
           GENERATION_ENGINE=$(python eval/run_pipeline.py --print first-engine) docker compose up -d --build
       - name: Интеграционные тесты
         run: |
           pip install pytest
-          set -o pipefail   # падение pytest не должно теряться за tee
-          pytest tests/integration -v -m "not external_failure" 2>&1 | tee pytest-integration.log
-          # Известные проблемы (KnownIssueWarning) тест не валят, но видны аннотацией в запуске
-          grep -o "KNOWN_ISSUE: .*" pytest-integration.log | sort -u | while read -r line; do echo "::warning title=Известная проблема::$line"; done || true
+          pytest tests/integration -v -m "not external_failure"
       - name: Пайплайн отбора — retrieval → generation → комбинации → победитель
-        id: eval
         run: |
-          set +e
-          # Код: 0 — все этапы прошли и есть победитель; 1 — этап провалился (ctx.fail, ошибка в коде этапа,
-          # нет победителя); 2 — стек недоступен или ошибка в eval/ci.toml. Отчёт пишется в Summary сам.
+          # Любой провал (этап не заполнен, хуже baseline, нарушен порог метрики, упал pytest на комбинации,
+          # нет победителя, стек недоступен) — шаг красный, дальше запуск не идёт. Отчёт — в Summary.
           pip install pytest   # для ctx.pytest() участника 4
           python eval/run_pipeline.py
-          echo "code=$?" >> "$GITHUB_OUTPUT"
       - name: Сценарий «внешний источник недоступен»
         run: |
           EXTERNAL_BASE_URL=http://127.0.0.1:1 docker compose up -d --no-deps gateway
           for i in $(seq 1 60); do curl -sf http://localhost:8000/health >/dev/null && break; sleep 2; done
-          set +e
+          # Нет тестов с маркером external_failure (pytest: код 5) — тоже провал: требование контракта не проверено
           EXPECT_EXTERNAL=unavailable pytest tests/integration -v -m external_failure
-          code=$?
-          # 5 = тестов с маркером external_failure нет
-          if [ "$code" -eq 5 ]; then echo "::warning::Нет тестов с маркером external_failure — см. tests/integration/README.md"; exit 0; fi
-          exit $code
       - name: Артефакты (сводка, отчёты и все ответы)
         if: always()
         uses: actions/upload-artifact@v4
@@ -166,14 +162,8 @@ jobs:
             eval/results/pipeline.json
           if-no-files-found: ignore
       - name: Логи контейнеров
-        if: failure() || steps.eval.outputs.code != '0'
+        if: failure()
         run: docker compose logs --no-color --tail 200
-      - name: Итог метрик
-        run: |
-          code="${{ steps.eval.outputs.code }}"
-          if [ "$code" = "0" ]; then echo "Все этапы прошли, победитель выбран — см. Summary"; exit 0; fi
-          if [ "$code" = "1" ]; then echo "::error::Этап пайплайна провалился — причина в начале отчёта в Summary запуска"; exit 1; fi
-          echo "::error::Пайплайн не удалось запустить (код $code) — смотрите шаг пайплайна и логи контейнеров"; exit 1
       - name: Остановка
         if: always()
         run: docker compose down -v

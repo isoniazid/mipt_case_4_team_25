@@ -42,9 +42,7 @@ def select_top(ctx: StageContext) -> list[GenerationCandidate]:
 
     rows.sort(key=lambda r: (r["score"], r["tie"]), reverse=True)
     top = [r["cand"] for r in rows[:ctx.top_n]]
-    for r in rows:
-        if r["cand"] in top and r["regressions"]:
-            ctx.fail(f"{r['cand'].label} хуже своего baseline: " + "; ".join(r["regressions"]))
+    # Ухудшение выбранных относительно baseline каркас проверит сам (run_pipeline.enforce)
     ctx.state["rows"] = rows
     return top
 

@@ -169,6 +169,17 @@ def normalize_top(ctx: StageContext, top, kind) -> list:
     return out
 
 
+def enforce(ctx: StageContext, label: str, extra: list[str] | None = None) -> None:
+    """Проверка каркаса, которую участник не может отключить: выбранный вариант не хуже baseline
+    и не нарушает жёсткие пороги — по всему, что для него намерил ctx.measure()."""
+    measured = ctx.measured.get(label, [])
+    problems = [f"{m.dataset}: {r}" for m in measured for r in m.regressions] + (extra or [])
+    if problems:
+        ctx.fail(f"«{label}» выбран, но не проходит проверку метрик: " + "; ".join(dict.fromkeys(problems)))
+    elif not measured:
+        ctx.warn(f"«{label}»: каркас не видел его метрик (ctx.measure не вызывался) — baseline не проверен")
+
+
 def run_select(name: str, stack: Stack, cfg: dict, kind, report: list[str]) -> tuple[list, StageContext]:
     title, owner = STAGES[name]
     ctx = StageContext(name, stack, cfg[name], cfg["top_n"])
@@ -184,6 +195,8 @@ def run_select(name: str, stack: Stack, cfg: dict, kind, report: list[str]) -> t
         print(f"\n{title}: не заполнен — в комбинации идёт весь пул {[c.label for c in pool]}", flush=True)
         return pool, ctx
     top = normalize_top(ctx, raw, kind)
+    for c in top:
+        enforce(ctx, c.label)
     text = call_user(ctx, "summary")
     if text is NOT_FILLED:
         text = "_❌ summary() не заполнена_"
@@ -320,6 +333,12 @@ def main() -> int:
                     winner = None
                 if winner is None and not ctx.failures:
                     ctx.fail("победителя нет: ни одна комбинация не прошла проверки")
+                if winner is not None:
+                    if not winner.passed:
+                        ctx.fail(f"победитель «{winner.combo.label}» не прошёл проверки этапа: "
+                                 + ("; ".join(winner.problems) or "passed=False"))
+                    enforce(ctx, winner.combo.label,
+                            [f"{m.dataset}: {r}" for m in winner.measurements for r in m.regressions])
                 text = call_user(ctx, "summary", results, winner)
                 if text is NOT_FILLED:
                     text = "_❌ summary() не заполнена_"

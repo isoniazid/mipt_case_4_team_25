@@ -12,6 +12,12 @@
   ctx.pytest(combo, ...)                — pytest с подставленной комбинацией (для своих тестов, участник 4)
   ctx.state                             — словарь: сохраните тут, что нужно summary()
   ctx.log(...), ctx.warn(...), ctx.fail(...) — сообщение; предупреждение в CI; провал пайплайна (CI красный)
+
+Что каркас проверяет сам, что бы ни написал участник (провал = CI красный):
+  - выбранный в топ кандидат (этапы 1, 2) и победитель (этап 3) не хуже своего baseline и не нарушают
+    жёсткие пороги метрик (error_rate, нарушения контракта и т. п.) — по всему, что намерил ctx.measure();
+  - победитель прошёл проверки участника 4 (passed=True);
+  - любой ctx.pytest() прошёл.
 """
 from __future__ import annotations
 
@@ -202,6 +208,8 @@ class StageContext:
         self.state: dict[str, Any] = {}
         self.failures: list[str] = []
         self.warnings: list[str] = []
+        # Всё, что намерил ctx.measure(), по вариантам — каркас сам проверит выбранных (см. run_pipeline.enforce)
+        self.measured: dict[str, list[Measurement]] = {}   # метка варианта → замеры
 
     # --- сообщения
     def log(self, *parts) -> None:
@@ -305,8 +313,9 @@ class StageContext:
                 res = rv.evaluate(suite, records, ctx)
                 for m in res.metrics:
                     metrics[m.name], meta[m.name] = m.value, m
-                    mark, bad = rv.verdict(m, base.get(m.name))
-                    if bad and not self.stack.limit:   # с --limit часть вопросов несравнима с baseline набора
+                    # С --limit часть вопросов несравнима с baseline набора — остаются только жёсткие пороги
+                    mark, bad = rv.verdict(m, None if self.stack.limit else base.get(m.name))
+                    if bad:
                         regressions.append(f"{m.name} {mark.removeprefix('❌').strip()} "
                                            f"({rv.fmt(m, m.value)}, baseline {rv.fmt(m, base.get(m.name))})")
                 failures += [f"{suite.NAME}: {f}" for f in res.failures]
@@ -317,14 +326,19 @@ class StageContext:
                 base_path.write_text(json.dumps(baselines, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                 print(f"Baseline записан: {base_path.relative_to(ROOT)} [{key}]")
             out.append(Measurement(ds.name, combo["label"], metrics, meta, base, regressions, failures, records))
+        self.measured.setdefault(variant.label, []).extend(out)
         return out
 
     def pytest(self, combo: Combo, *args: str) -> int:
         """pytest с подставленной комбинацией: api.ask() в tests/integration сам добавит retriever и llm_model.
-        Пример: ctx.pytest(combo, "tests/integration", "-m", "combo")  → код возврата pytest (0 — всё прошло)."""
+        Пример: ctx.pytest(combo, "tests/integration", "-m", "combo")  → код возврата pytest (0 — всё прошло).
+        Упавший pytest — провал этапа (CI красный) независимо от того, что сделает с кодом evaluate()."""
         self.use_engine(combo.generation.engine)
         env = {**os.environ, "RAG_RETRIEVER": combo.retrieval.method, "RAG_LLM_MODEL": combo.generation.model or ""}
-        return subprocess.run([sys.executable, "-m", "pytest", *args], cwd=ROOT, env=env).returncode
+        code = subprocess.run([sys.executable, "-m", "pytest", *args], cwd=ROOT, env=env).returncode
+        if code != 0:
+            self.fail(f"pytest {' '.join(args)} на комбинации {combo.label} упал (код {code})")
+        return code
 
 
 # ----------------------------------------------------------------------------------- таблицы для саммари

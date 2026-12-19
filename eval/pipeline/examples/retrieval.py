@@ -7,8 +7,8 @@
 
 Как проверять и что считать «лучше» — решаете вы. Здесь — рабочий пример:
 каждый метод из пула (секция [retrieval] в eval/ci.toml) прогоняется готовыми метриками eval/suites/retrieval/
-по наборам вопросов из конфига, ранжируется по HitRate@5 → MRR@10 → Recall@5, ухудшение выбранных методов
-относительно baseline валит пайплайн. Меняйте как угодно: свои метрики, свои наборы, свои критерии.
+по наборам вопросов из конфига, ранжируется по HitRate@5 → MRR@10 → Recall@5 (ухудшение выбранных методов
+относительно baseline каркас проверяет сам). Меняйте как угодно: свои метрики, свои наборы, свои критерии.
 
 Полезное (подробно — eval/pipeline/kit.py):
   ctx.pool()                 методы-кандидаты из конфига
@@ -38,9 +38,7 @@ def select_top(ctx: StageContext) -> list[RetrievalCandidate]:
 
     rows.sort(key=lambda r: r["score"], reverse=True)
     top = [r["cand"] for r in rows[:ctx.top_n]]
-    for r in rows:
-        if r["cand"] in top and r["regressions"]:
-            ctx.fail(f"метод {r['cand'].method} хуже своего baseline: " + "; ".join(r["regressions"]))
+    # Ухудшение выбранных относительно baseline каркас проверит сам (run_pipeline.enforce)
     ctx.state["rows"] = rows
     return top
 
