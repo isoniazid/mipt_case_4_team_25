@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+
+# Секреты и локальные настройки
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Исходные данные заказчика
+Dataset_A/
+Dataset_B/
+Dataset_A.zip
+Dataset_B.zip
+eval_questions_A.zip
+eval_questions_B.zip
+
+# Веса моделей и кэш
+models/
+.cache/
+*.safetensors
+*.pt
+*.bin
+
+# Служебные архивы
+Practicum_Last_Context.zip
+MISSING_FILES.txt

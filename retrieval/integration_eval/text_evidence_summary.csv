@@ -1,0 +1,4 @@
+engine,method,questions,evidence_groups,covered_groups,text_evidence_recall_at_5
+simple,retriever=bm25,200,227,178,79.25
+team,retriever=bm25,200,227,192,87.08333333333333
+team,retriever=semantic,200,227,171,76.41666666666667

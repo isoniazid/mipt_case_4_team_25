@@ -1,0 +1,40 @@
+{
+  "retriever=bm25|any": {
+    "metrics": {
+      "text_evidence_recall@5": 0.8708333333333332,
+      "error_rate": 0.0,
+      "search_latency_p50": 0.008166865999555739,
+      "search_latency_p95": 0.010861630999897898,
+      "hit_rate@1": 0.78,
+      "hit_rate@3": 0.92,
+      "hit_rate@5": 0.96,
+      "hit_rate@10": 0.985,
+      "recall@5": 0.9441666666666667,
+      "recall@10": 0.9725,
+      "mrr@10": 0.8556011904761905,
+      "ndcg@5": 0.8688181174235696
+    },
+    "updated_at": "2026-12-19T00:43:42+00:00",
+    "git_sha": "117ab93",
+    "questions": 200
+  },
+  "retriever=semantic|any": {
+    "metrics": {
+      "text_evidence_recall@5": 0.7641666666666667,
+      "error_rate": 0.0,
+      "search_latency_p50": 0.027798770000117656,
+      "search_latency_p95": 0.04378865600028803,
+      "hit_rate@1": 0.715,
+      "hit_rate@3": 0.9,
+      "hit_rate@5": 0.925,
+      "hit_rate@10": 0.96,
+      "recall@5": 0.9066666666666666,
+      "recall@10": 0.95,
+      "mrr@10": 0.8077460317460318,
+      "ndcg@5": 0.8208969095933846
+    },
+    "updated_at": "2026-12-19T00:43:48+00:00",
+    "git_sha": "117ab93",
+    "questions": 200
+  }
+}

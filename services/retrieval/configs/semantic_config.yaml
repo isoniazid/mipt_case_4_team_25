@@ -1,0 +1,10 @@
+retrieval:
+  method: semantic
+  chunking:
+    chunk_size_words: 200
+    overlap_ratio: 0.0
+  top_k: 5
+  semantic:
+    device: cpu
+    batch_size: 1
+    backend: onnx_int8

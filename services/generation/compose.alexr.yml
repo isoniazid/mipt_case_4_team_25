@@ -1,0 +1,9 @@
+services:
+  generation:
+    command: ["uvicorn", "app.alexr.asgi:app", "--host", "0.0.0.0", "--port", "8002", "--workers", "1", "--no-access-log"]
+    ports: !reset []
+    env_file: !override
+      - ${ALEXR_GENERATION_ENV_FILE:-./services/generation/alexr-ollama.env.example}
+    environment: !override
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://ollama:11434/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}

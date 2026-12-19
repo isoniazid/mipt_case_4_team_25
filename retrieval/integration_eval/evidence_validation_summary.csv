@@ -1,0 +1,11 @@
+method,metric,original,corrected,delta_pp
+retriever=bm25,document_hit,94.5,94.5,0.0
+retriever=bm25,document_recall,92.25,92.25,0.0
+retriever=bm25,evidence_f1,3.6885461599538307,3.663895394099103,-0.02465076585472792
+retriever=bm25,evidence_precision,1.9093633563478831,1.9104638649628989,0.0011005086150157606
+retriever=bm25,evidence_recall,87.75,87.08333333333333,-0.6666666666666714
+retriever=semantic,document_hit,90.0,90.0,0.0
+retriever=semantic,document_recall,87.83333333333333,87.83333333333333,0.0
+retriever=semantic,evidence_f1,3.130040370499123,3.115009897717031,-0.01503047278209202
+retriever=semantic,evidence_precision,1.6230804362030216,1.6240151969156666,0.0009347607126450885
+retriever=semantic,evidence_recall,76.91666666666667,76.41666666666667,-0.5

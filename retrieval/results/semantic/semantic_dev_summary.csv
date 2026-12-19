@@ -1,0 +1,2 @@
+﻿method,questions_count,top_k,evidence_recall,document_hit,document_recall,evidence_precision,evidence_f1,mean_latency_ms,median_latency_ms,p95_latency_ms,mean_embedding_time_ms,mean_search_time_ms,mean_retrieved_words,evaluation_time_sec
+multilingual-e5-small,200,5,0.7775,0.885,0.8658333333333332,0.01639595835810415,0.0316356085975824,56.69698723999318,51.32739049986412,83.27138885019848,55.24438829001156,0.42989927497728786,929.955,11.516145663000316
