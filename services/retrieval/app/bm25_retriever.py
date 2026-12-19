@@ -236,6 +236,27 @@ def load_documents(data_dir):
     return docs, issues
 
 
+
+class BM25PositiveIDF(BM25Okapi):
+    """BM25 с положительным IDF по формуле Lucene."""
+
+    def _calc_idf(self, nd):
+        # nd содержит количество чанков с каждым токеном
+        N = self.corpus_size
+
+        self.idf = {
+            token: float(np.log1p(
+                (N - n + 0.5) / (n + 0.5)
+            ))
+            for token, n in nd.items()
+        }
+
+        self.average_idf = (
+            float(np.mean(list(self.idf.values())))
+            if self.idf else 0.0
+        )
+
+
 class BM25Retriever:
     """Индекс в оперативной памяти. После изменения параметров нужен reindex."""
 
@@ -274,7 +295,7 @@ class BM25Retriever:
 
         # Строим индекс при наличии поисковых токенов.
         # При пустом корпусе удаляем предыдущий индекс.
-        index = BM25Okapi(corpus, **self.params) if any(corpus) else None
+        index = BM25PositiveIDF(corpus, **self.params) if any(corpus) else None
 
         self.index = index
         self.records = records if index is not None else []
