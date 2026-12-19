@@ -11,6 +11,11 @@ import shutil
 from pathlib import Path
 
 from .engine import Hit, IndexStats, Issue, RetrievalEngine
+from .hybrid_retriever import (
+    HYBRID_METHODS,
+    load_hybrid_config,
+    hybrid_search
+)
 
 CONFIGS = Path(__file__).resolve().parent.parent / "configs"
 
@@ -71,7 +76,39 @@ class TeamEngine(RetrievalEngine):
             self.methods = [default] + [m for m in self.methods if m != default]
 
         self.configured_methods = list(self.methods)
+
+        self.hybrid_config = load_hybrid_config(
+            CONFIGS / "hybrid_config.yaml"
+        )
+
+        self.hybrid_enabled = (
+            self.semantic is not None
+            and self.bm25.size == self.semantic.size
+            and self.bm25.overlap == self.semantic.overlap
+        )
+
+        self._refresh_methods(self.configured_methods)
         self.corpus_hash = None
+
+    def _refresh_methods(self, available):
+        self.methods = [
+            m for m in self.configured_methods
+            if m in available
+        ]
+
+        if (
+            self.hybrid_enabled
+            and "bm25" in self.methods
+            and "semantic" in self.methods
+        ):
+            self.methods.extend(HYBRID_METHODS)
+
+        default = os.environ.get("RETRIEVAL_DEFAULT_METHOD")
+
+        if default in self.methods:
+            self.methods = [
+                default
+            ] + [m for m in self.methods if m != default]
 
     def reindex(self, data_dir: Path) -> IndexStats:
         # Строим индекс BM25 и получаем проблемы документов.
@@ -80,7 +117,7 @@ class TeamEngine(RetrievalEngine):
         info = self.bm25.reindex(str(data_dir))
         issues = [Issue(**item) for item in info["issues"]]
 
-        self.methods = list(self.configured_methods)
+        self._refresh_methods(self.configured_methods)
 
         if self.semantic is not None:
             # Исключаем использование предыдущего индекса.
@@ -118,10 +155,36 @@ class TeamEngine(RetrievalEngine):
             issues
         )
 
+    def _load_parents(self, chunk_ids):
+        wanted = set(chunk_ids)
+
+        return {
+            r["chunk_id"]: Hit(
+                chunk_id=r["chunk_id"],
+                doc_id=r["doc_id"],
+                text=r["text"],
+                score=0.0,
+                title=r.get("title"),
+                section=r.get("section")
+            )
+            for r in self.bm25.records
+            if r["chunk_id"] in wanted
+        }
+
     def search(self, question: str, top_k: int, method: str) -> list[Hit]:
         # Выбираем явно запрошенный метод поиска.
         if method not in self.methods:
             raise ValueError(f"Недоступный метод: {method}")
+
+        if method in HYBRID_METHODS:
+            return hybrid_search(
+                question,
+                top_k,
+                method,
+                self.hybrid_config,
+                self.search,
+                self._load_parents
+            )
 
         retriever = self.semantic if method == "semantic" else self.bm25
         rows = retriever.search(question, top_k)
@@ -205,6 +268,8 @@ class TeamEngine(RetrievalEngine):
 
         if self.semantic is not None:
             self.corpus_hash = current_hash
+
+        self._refresh_methods(self.configured_methods)
 
         return IndexStats(
             info["documents_indexed"],
