@@ -9,6 +9,9 @@ _tmp = Path(tempfile.mkdtemp(prefix="retrieval-tests-"))
 os.environ["DATA_DIR"] = str(_tmp / "empty-data")
 os.environ["INDEX_DIR"] = str(_tmp / "index")
 os.environ["AUTO_INDEX_ON_START"] = "false"
+# Контрактные тесты гоняют движок участника 1 только на BM25: модель E5 не скачивается, тесты быстрые.
+# Семантику проверяйте своими юнит-тестами (tests_team/), их можно пометить @pytest.mark.slow.
+os.environ.setdefault("SEMANTIC_ENABLED", "false")
 
 from docx import Document  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

@@ -179,5 +179,12 @@ def test_external_down_keeps_local_answer(api, expected_external_status):
   а не качество.
 - **Baseline vs итог:** `--retriever bm25` (baseline из ТЗ) против итогового метода; матрица «поиск × LLM»:
   `--stage e2e --retriever bm25,semantic --llm-model <модель1>,<модель2>`.
+- **Твой этап пайплайна в CI — [eval/pipeline/combos.py](../../eval/pipeline/combos.py):** на вход автоматически
+  приходят комбинации топов участников 1 и 2 (метод поиска × реализация generation × модель). В `evaluate(combo, ctx)`
+  пишешь свои проверки и метрики (готовые — `ctx.measure(combo)`, свои pytest — `ctx.pytest(combo, ...)`: `api.ask()`
+  сам подставит комбинацию), в `pick_winner()` — как выбрать победителя, в `summary()` — саммари для отчёта.
+  Пока там `raise NotImplementedError`, CI красный; рабочий пример — `eval/pipeline/examples/combos.py`.
+  Наборы вопросов — секция `[combos]` в [eval/ci.toml](../../eval/ci.toml). Подробно —
+  [eval/README.md](../../eval/README.md#пайплайн-отбора).
 - **Разбор ошибок:** 5–10 неудачных ответов из `eval-results.json` с причиной (не нашли документ / нашли,
   но LLM не ответила / ответила неверно) — это нужно для отчёта.

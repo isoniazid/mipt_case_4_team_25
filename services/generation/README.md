@@ -112,6 +112,26 @@ docker compose logs -f generation
 docker compose up -d --build               # весь стек
 ```
 
+## Твой этап в пайплайне CI — `eval/pipeline/generation.py`
+
+После мержа в `main` CI запускает пайплайн отбора (`eval/run_pipeline.py`). Твой этап — файл
+[eval/pipeline/generation.py](../../eval/pipeline/generation.py), в нём две функции:
+
+- `select_top(ctx)` → список лучших пар «реализация × модель» (`GenerationCandidate`), не больше `ctx.top_n` (по умолчанию 3), лучшие первыми.
+  Они уходят участнику 4, который проверяет все комбинации с топом другого этапа и выбирает победителя.
+- `summary(ctx)` → Markdown-саммари твоих проверок: по каким критериям и почему выбраны эти. Печатается в CI.
+
+Как проверять и по каким критериям выбирать — решаешь ты. **Пока в файле `raise NotImplementedError`, CI красный.**
+Рабочий пример (готовые метрики `eval/suites/` + сравнение с baseline) — `eval/pipeline/examples/generation.py`:
+можно скопировать к себе и поправить. Пул кандидатов и наборы
+вопросов — твоя секция в [eval/ci.toml](../../eval/ci.toml). Под рукой: `ctx.pool()`, `ctx.measure(кандидат)`,
+`ctx.generate(q, fragments, model=..., engine=...)`, `ctx.state`, `ctx.fail("...")` — подробно в [eval/README.md](../../eval/README.md#пайплайн-отбора).
+
+```powershell
+python eval/run_pipeline.py --stage generation               # только твой этап (стек поднят)
+python eval/run_pipeline.py --stage generation --limit 5     # быстро
+```
+
 ## Стало лучше или хуже? Твои метрики
 
 Метрики генерации считаются отдельным этапом eval — `generation`: вопрос и **готовый, зафиксированный

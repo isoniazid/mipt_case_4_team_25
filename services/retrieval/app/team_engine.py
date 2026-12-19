@@ -1,13 +1,7 @@
-"""Адаптер для модулей участника 1 (ветка Zmeypython, папка retrieval/).
+"""Движок участника 1: адаптер модулей bm25_retriever.py и semantic_retriever.py к интерфейсу RetrievalEngine.
 
-Как включить:
-  1. Скопируйте в services/retrieval/app/:   bm25_retriever.py, semantic_retriever.py
-     и в services/retrieval/configs/:          bm25_config.yaml, semantic_config.yaml
-  2. Раскомментируйте зависимости в services/retrieval/requirements.txt
-  3. Запускайте с RETRIEVAL_ENGINE=team (в docker-compose.yml или .env)
-
-Адаптер только переводит интерфейс reindex()/search() ваших классов в интерфейс RetrievalEngine.
-Логику поиска меняйте в самих модулях — сюда лезть не нужно.
+Адаптер только переводит интерфейс reindex()/search() модулей в интерфейс RetrievalEngine.
+Логику поиска меняйте в самих модулях. SEMANTIC_ENABLED=false — только BM25 (без модели E5).
 """
 from __future__ import annotations
 
@@ -63,7 +57,7 @@ class TeamEngine(RetrievalEngine):
     methods = ["bm25", "semantic"]
 
     def __init__(self) -> None:
-        from .bm25_retriever import BM25Retriever  # импорт здесь, чтобы simple-движок работал без этих зависимостей
+        from .bm25_retriever import BM25Retriever
 
         self.bm25 = BM25Retriever(str(CONFIGS / "bm25_config.yaml"))
         self.semantic = None
