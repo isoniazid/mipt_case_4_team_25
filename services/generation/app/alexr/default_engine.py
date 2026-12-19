@@ -99,7 +99,7 @@ def verify(reply: Reply, visible: dict[int, tuple[str, int]], model: str | None)
 
 
 class DefaultEngine:
-    name = "default"
+    name = "alexr"
 
     def __init__(self) -> None:
         self.llm = LlmClient()

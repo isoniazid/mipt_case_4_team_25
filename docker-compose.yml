@@ -81,11 +81,14 @@ services:
       - path: .env
         required: false
     environment:
-      GENERATION_ENGINE: ${GENERATION_ENGINE:-default}
+      GENERATION_ENGINE: ${GENERATION_ENGINE:-default}   # default — код команды (app.main), alexr — защищённый сервис AlexR (app.alexr)
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_TIMEOUT_SEC: ${LLM_TIMEOUT_SEC:-45}
+      # Только для GENERATION_ENGINE=alexr: какие модели можно запрашивать (кроме LLM_MODEL) и лимит частоты
+      LLM_ALLOWED_MODELS: ${LLM_ALLOWED_MODELS:-}
+      LLM_REQUESTS_PER_MINUTE: ${LLM_REQUESTS_PER_MINUTE:-30}
     ports:
       - "${GENERATION_PORT:-8002}:8002"
     extra_hosts:

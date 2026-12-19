@@ -1,16 +1,24 @@
 # CI: запускается после мержа (push) в main и вручную (Actions → CI → Run workflow → выбрать ветку).
 #
 #   gateway      — сборка .NET-бекенда и React-фронтенда (lint + build)
-#   retrieval    — pytest сервиса участника 1
-#   generation   — pytest сервиса участника 2
-#   integration  — весь стек в Docker на demo-документах:
-#                  интеграционные тесты (tests/integration) + eval по этапам против baseline:
-#                  retrieval (участник 1), generation (участник 2), e2e (участник 4)
+#   retrieval    — pytest сервиса участника 1 (tests/ и tests_*/)
+#   generation   — pytest сервиса участника 2 (tests/ и tests_alexr/)
+#   integration  — весь стек в Docker на demo-документах, движок поиска участника 1 (team: BM25 + E5):
+#                  интеграционные тесты (tests/integration), затем eval ВСЕХ вариантов против их baseline:
+#                    retrieval  — каждый метод поиска (bm25, semantic)
+#                    generation — каждая реализация (default, alexr) × каждая модель LLM
+#                    e2e        — каждая реализация generation × метод поиска × модель
+#                  Сводная таблица вариантов (eval/compare.py) — в Summary запуска и в артефакте eval-report.
 #                  + сценарий «внешний источник упал» (тесты с маркером external_failure).
-#                  Отчёт с метриками — в Summary запуска и в артефакте eval-report.
 #
-# Необязательно: секреты репозитория LLM_BASE_URL, LLM_API_KEY, LLM_MODEL — тогда integration
-# гоняет ответы через настоящую LLM и сравнивает с baseline профиля «llm». Без них — профиль «nollm».
+# Секреты репозитория (Settings → Secrets and variables → Actions → Secrets):
+#   LLM_BASE_URL, LLM_API_KEY, LLM_MODEL — ответы через настоящую LLM (профиль «llm»). Без них — профиль «nollm».
+# Переменные (там же → Variables), все необязательные:
+#   EVAL_LLM_MODELS          — модели для матрицы через запятую (по умолчанию только LLM_MODEL)
+#   EVAL_GENERATION_ENGINES  — реализации generation через пробел (по умолчанию "default alexr").
+#                              Первая — основная: её ухудшения валят CI; остальные — эксперимент (только в отчёте)
+#   EVAL_RETRIEVERS          — методы поиска через запятую (по умолчанию all — все, что отдаёт сервис)
+#   RETRIEVAL_ENGINE / RETRIEVAL_WITH_TORCH — движок поиска (по умолчанию team / 1)
 name: CI
 
 on:
@@ -74,17 +82,27 @@ jobs:
       - name: Зависимости
         run: pip install -r requirements-dev.txt
       - name: Тесты
-        run: pytest -v
+        run: |
+          pytest -v
+          # Дополнительные наборы участников (например, tests_alexr) — отдельным запуском: у них свой conftest
+          for d in tests_*/; do
+            [ -d "$d" ] || continue
+            echo "::group::$d"; pytest -v -o addopts= "$d"; echo "::endgroup::"
+          done
 
   integration:
-    name: Интеграция + метрики качества
+    name: Интеграция + метрики всех вариантов
     needs: [gateway, services]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     env:
       DOCS_PATH: ./data/demo
-      RETRIEVAL_ENGINE: ${{ vars.RETRIEVAL_ENGINE || 'simple' }}
-      RETRIEVAL_WITH_TORCH: ${{ vars.RETRIEVAL_WITH_TORCH || '0' }}
+      RETRIEVAL_ENGINE: ${{ vars.RETRIEVAL_ENGINE || 'team' }}
+      RETRIEVAL_WITH_TORCH: ${{ vars.RETRIEVAL_WITH_TORCH || '1' }}
+      GENERATION_ENGINES: ${{ vars.EVAL_GENERATION_ENGINES || 'default alexr' }}
+      EVAL_LLM_MODELS: ${{ vars.EVAL_LLM_MODELS || '' }}
+      EVAL_RETRIEVERS: ${{ vars.EVAL_RETRIEVERS || 'all' }}
+      EVAL_STEP_SUMMARY: "0"   # run_eval не пишет в Summary — туда идёт общая сводка compare.py
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -100,49 +118,84 @@ jobs:
             echo "LLM_BASE_URL=${LLM_BASE_URL}"
             echo "LLM_API_KEY=${LLM_API_KEY}"
             echo "LLM_MODEL=${LLM_MODEL}"
+            # generation AlexR пускает только разрешённые модели и ограничивает частоту запросов:
+            # разрешаем модели матрицы и поднимаем лимит под прогон eval
+            echo "LLM_ALLOWED_MODELS=${EVAL_LLM_MODELS}"
+            echo "LLM_REQUESTS_PER_MINUTE=120"
+            echo "LLM_REQUESTS_PER_DAY=0"
           } > .env
-          if [ -n "$LLM_BASE_URL" ]; then echo "LLM: подключена ($LLM_MODEL)"; else echo "LLM: нет секретов — профиль nollm"; fi
+          if [ -n "$LLM_BASE_URL" ]; then echo "LLM: подключена (${LLM_MODEL}; матрица: ${EVAL_LLM_MODELS:-только она})"; else echo "LLM: нет секретов — профиль nollm"; fi
+          echo "Поиск: ${RETRIEVAL_ENGINE}, методы: ${EVAL_RETRIEVERS}; generation: ${GENERATION_ENGINES}"
       - name: Сборка и запуск стека
-        run: docker compose up -d --build
+        run: |
+          first=$(echo $GENERATION_ENGINES | awk '{print $1}')
+          GENERATION_ENGINE=$first docker compose up -d --build
       - name: Интеграционные тесты
         run: |
           pip install pytest
-          pytest tests/integration -v -m "not external_failure"
-      - name: Метрики качества против baseline
-        id: eval
+          set -o pipefail   # падение pytest не должно теряться за tee
+          pytest tests/integration -v -m "not external_failure" 2>&1 | tee pytest-integration.log
+          # Известные проблемы (KnownIssueWarning) тест не валят, но видны аннотацией в запуске
+          grep -o "KNOWN_ISSUE: .*" pytest-integration.log | sort -u | while read -r line; do echo "::warning title=Известная проблема::$line"; done || true
+      - name: Метрики retrieval — все методы поиска
+        id: eval_retrieval
         run: |
           set +e
-          python eval/run_eval.py --wait 300 --reindex --report eval-report.md --out-json eval-results.json
+          python eval/run_eval.py --stage retrieval --wait 400 --reindex --retriever "$EVAL_RETRIEVERS" \
+            --out-json eval-results-retrieval.json
           echo "code=$?" >> "$GITHUB_OUTPUT"
+      - name: Метрики generation и e2e — все реализации × методы × модели
+        id: eval_gen
+        run: |
+          set +e
+          # Первая реализация в списке — основная (её провал валит CI), остальные — эксперимент (--report-only)
+          worst=0; mode=""
+          for engine in $GENERATION_ENGINES; do
+            echo "::group::generation = $engine ${mode:-(основная)}"
+            GENERATION_ENGINE=$engine docker compose up -d --no-deps generation
+            python eval/run_eval.py --stage generation,e2e --wait 300 --retriever "$EVAL_RETRIEVERS" \
+              --llm-model "$EVAL_LLM_MODELS" --out-json "eval-results-gen-$engine.json" $mode
+            code=$?
+            mode="--report-only"
+            echo "::endgroup::"
+            echo "generation = $engine: код $code"
+            if [ "$code" -gt "$worst" ]; then worst=$code; fi
+          done
+          echo "code=$worst" >> "$GITHUB_OUTPUT"
+      - name: Сводная таблица вариантов
+        if: always()
+        run: python eval/compare.py eval-results-*.json --details --out eval-comparison.md || true
       - name: Сценарий «внешний источник недоступен»
         run: |
-          EXTERNAL_BASE_URL=http://127.0.0.1:1 docker compose up -d gateway
+          EXTERNAL_BASE_URL=http://127.0.0.1:1 docker compose up -d --no-deps gateway
           for i in $(seq 1 60); do curl -sf http://localhost:8000/health >/dev/null && break; sleep 2; done
           set +e
           EXPECT_EXTERNAL=unavailable pytest tests/integration -v -m external_failure
           code=$?
-          # 5 = тестов с маркером external_failure пока нет (их пишет участник 4)
+          # 5 = тестов с маркером external_failure нет
           if [ "$code" -eq 5 ]; then echo "::warning::Нет тестов с маркером external_failure — см. tests/integration/README.md"; exit 0; fi
           exit $code
-      - name: Артефакты (отчёт и все ответы)
+      - name: Артефакты (сводка, отчёты и все ответы)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: eval-report
           path: |
-            eval-report.md
-            eval-results.json
+            eval-comparison.md
+            eval-results-*.json
           if-no-files-found: ignore
       - name: Логи контейнеров
-        if: failure() || steps.eval.outputs.code != '0'
+        if: failure() || steps.eval_retrieval.outputs.code != '0' || steps.eval_gen.outputs.code != '0'
         run: docker compose logs --no-color --tail 200
       - name: Итог метрик
         run: |
-          case "${{ steps.eval.outputs.code }}" in
-            0) echo "Метрики не хуже baseline" ;;
-            1) echo "::error::Метрики ухудшились или нарушен контракт — смотрите отчёт в Summary запуска"; exit 1 ;;
-            *) echo "::error::eval не удалось запустить (код ${{ steps.eval.outputs.code }}) — смотрите логи контейнеров"; exit 1 ;;
-          esac
+          r="${{ steps.eval_retrieval.outputs.code }}"; g="${{ steps.eval_gen.outputs.code }}"
+          echo "retrieval: код $r, generation/e2e: код $g"
+          if [ "$r" = "0" ] && [ "$g" = "0" ]; then echo "Все варианты не хуже baseline"; exit 0; fi
+          if [ "$r" -ge 2 ] 2>/dev/null || [ "$g" -ge 2 ] 2>/dev/null; then
+            echo "::error::eval не удалось запустить — смотрите логи контейнеров"; exit 1
+          fi
+          echo "::error::Метрики ухудшились или нарушен контракт — смотрите сводку в Summary запуска"; exit 1
       - name: Остановка
         if: always()
         run: docker compose down -v
