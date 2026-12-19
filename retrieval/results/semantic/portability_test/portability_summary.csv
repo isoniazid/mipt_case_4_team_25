@@ -1,0 +1,2 @@
+﻿method,device,chunk_size_words,overlap_ratio,top_k,documents_indexed,chunks_indexed,reindex_time_sec,save_time_sec,total_index_time_sec,load_time_sec,index_size_mib,functional_test,time_limit_sec,time_limit_passed,recommended_time_sec,recommended_time_passed
+e5-small,cpu,200,0.0,5,30,604,380.2339029599989,0.038804742000138503,380.272707701999,0.025358058999700006,0.884765625,PASS,300,False,120,False

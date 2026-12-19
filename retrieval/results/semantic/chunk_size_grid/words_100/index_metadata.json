@@ -1,0 +1,22 @@
+{
+    "model_name": "intfloat/multilingual-e5-small",
+    "model_revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+    "chunk_size_words": 100,
+    "overlap_ratio": 0.0,
+    "top_k": 5,
+    "adaptive_splitting": true,
+    "max_tokens": 512,
+    "max_chunk_tokens": 511,
+    "embedding_dimension": 384,
+    "normalized": true,
+    "similarity": "cosine",
+    "dtype": "float32",
+    "batch_size": 16,
+    "device": "cpu",
+    "passage_prefix": "passage: ",
+    "query_prefix": "query: ",
+    "documents_count": 88,
+    "chunks_count": 2084,
+    "indexing_time_sec": 556.7589882890006,
+    "index_size_mib": 3.052734375
+}

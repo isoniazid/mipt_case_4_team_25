@@ -1,0 +1,15 @@
+metric,baseline_bm25,optimized_bm25,e5_onnx_int8
+HitRate@1,80.0,78.0,71.5
+HitRate@3,92.5,92.0,90.0
+HitRate@5,96.5,96.0,92.5
+HitRate@10,98.5,98.5,96.0
+Recall@5,94.2,94.4,90.7
+Recall@10,97.3,97.2,95.0
+MRR@10,86.6,85.6,80.8
+nDCG@5,87.7,86.9,82.1
+Text Evidence Recall@5,79.25,87.083333,76.416667
+Covered evidence groups,178.0,192.0,171.0
+Total evidence groups,227.0,227.0,227.0
+"Latency p50, sec",0.01,0.01,0.02
+"Latency p95, sec",0.01,0.01,0.02
+"Error rate, %",0.0,0.0,0.0

@@ -1,0 +1,3 @@
+method,chunk_size_words,document_hit_rate,document_recall,full_recall_questions,partial_recall_questions,zero_recall_questions
+BM25 T3,50,0.9090909090909091,0.8484848484848484,17,3,2
+BM25 T3,100,1.0,0.9393939393939394,19,3,0

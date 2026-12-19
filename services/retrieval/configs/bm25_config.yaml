@@ -1,0 +1,11 @@
+retrieval:
+  method: bm25
+  chunking:
+    chunk_size_words: 200
+    overlap_ratio: 0.0
+  tokenizer: T3
+  bm25:
+    k1: 1.5
+    b: 1.0
+    epsilon: 0.1
+  top_k: 5

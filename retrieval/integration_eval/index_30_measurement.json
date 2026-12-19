@@ -1,0 +1,53 @@
+{
+  "engine": "team",
+  "methods": [
+    "bm25",
+    "semantic"
+  ],
+  "dataset": "Dataset A",
+  "environment": "Google Colab",
+  "measurement": "HTTP POST /index",
+  "documents": [
+    "A-HR-001.docx",
+    "A-HR-002.docx",
+    "A-HR-003.docx",
+    "A-HR-004.docx",
+    "A-HR-005.docx",
+    "A-HR-006.docx",
+    "A-HR-007.docx",
+    "A-HR-008.docx",
+    "A-HR-009.docx",
+    "A-HR-010.docx",
+    "A-HR-011.docx",
+    "A-HR-012.docx",
+    "A-HR-013.docx",
+    "A-HR-014.docx",
+    "A-HR-015.docx",
+    "A-HR-016.docx",
+    "A-HR-017.docx",
+    "A-HR-018.docx",
+    "A-HR-019.docx",
+    "A-HR-020.docx",
+    "A-HR-021.docx",
+    "A-PDN-001.docx",
+    "A-PDN-002.docx",
+    "A-PDN-003.docx",
+    "A-PDN-004.docx",
+    "A-PDN-005.docx",
+    "A-PDN-006.docx",
+    "A-PDN-007.docx",
+    "A-PDN-008.docx",
+    "A-PDN-009.docx"
+  ],
+  "contract_limit_sec": 300,
+  "http_elapsed_sec": 255.2831965660007,
+  "index_result": {
+    "status": "ok",
+    "documents_indexed": 30,
+    "chunks_indexed": 593,
+    "elapsed_sec": 255.269,
+    "issues": [],
+    "error_message": null
+  },
+  "passed": true
+}

@@ -11,24 +11,24 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /srv
 
-# torch нужен только семантическому поиску (sentence-transformers). Включается при сборке:
-#   WITH_TORCH=1 в docker-compose.yml (build.args). Ставим CPU-сборку — иначе pip притащит
-#   гигабайты CUDA-библиотек.
+# Устанавливаем CPU-версию PyTorch без CUDA-зависимостей.
+# WITH_TORCH управляет предварительной подготовкой моделей E5.
 ARG WITH_TORCH=0
-RUN if [ "$WITH_TORCH" = "1" ]; then \
-      pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.4,<3"; \
-    fi
+
+RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.4,<3"
 
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# Веса моделей лучше «запечь» в образ: холодный старт по контракту — не дольше 3 минут,
-# а скачивание модели при первом запуске это легко съест. Пример для E5 (раскомментируйте):
-# RUN python -c "from sentence_transformers import SentenceTransformer; \
-#     SentenceTransformer('intfloat/multilingual-e5-small', revision='614241f622f53c4eeff9890bdc4f31cfecc418b3', cache_folder='/models')"
-
 COPY app ./app
 COPY configs ./configs
+
+# Подготавливаем модели при сборке семантического движка.
+# Исходная модель сохраняется для поддержки backend pytorch.
+RUN if [ "$WITH_TORCH" = "1" ]; then \
+      python app/prepare_onnx.py && \
+      python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('intfloat/multilingual-e5-small', revision='614241f622f53c4eeff9890bdc4f31cfecc418b3', cache_folder='/models')"; \
+    fi
 
 RUN useradd --uid 1655 --create-home svc && mkdir -p /data/index /models && chown -R svc /data/index /models
 USER svc

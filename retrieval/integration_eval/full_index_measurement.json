@@ -1,0 +1,19 @@
+{
+  "engine": "team",
+  "methods": [
+    "bm25",
+    "semantic"
+  ],
+  "dataset": "Dataset A",
+  "environment": "Google Colab",
+  "measurement": "HTTP POST /index",
+  "http_elapsed_sec": 461.22138903799987,
+  "index_result": {
+    "status": "ok",
+    "documents_indexed": 88,
+    "chunks_indexed": 1064,
+    "elapsed_sec": 461.207,
+    "issues": [],
+    "error_message": null
+  }
+}
