@@ -1,0 +1,97 @@
+dataset,method,metric,value
+Dev,Baseline BM25,text_evidence_recall@5,0.7925
+Dev,BM25 до исправления,text_evidence_recall@5,0.8708333333333332
+Dev,BM25 после исправления,text_evidence_recall@5,0.8833333333333333
+Dev,E5 ONNX INT8,text_evidence_recall@5,0.7641666666666667
+Dev,Baseline BM25,hit_rate@1,0.8
+Dev,BM25 до исправления,hit_rate@1,0.78
+Dev,BM25 после исправления,hit_rate@1,0.81
+Dev,E5 ONNX INT8,hit_rate@1,0.715
+Dev,Baseline BM25,hit_rate@3,0.925
+Dev,BM25 до исправления,hit_rate@3,0.92
+Dev,BM25 после исправления,hit_rate@3,0.945
+Dev,E5 ONNX INT8,hit_rate@3,0.9
+Dev,Baseline BM25,hit_rate@5,0.965
+Dev,BM25 до исправления,hit_rate@5,0.96
+Dev,BM25 после исправления,hit_rate@5,0.965
+Dev,E5 ONNX INT8,hit_rate@5,0.925
+Dev,Baseline BM25,hit_rate@10,0.985
+Dev,BM25 до исправления,hit_rate@10,0.985
+Dev,BM25 после исправления,hit_rate@10,0.985
+Dev,E5 ONNX INT8,hit_rate@10,0.96
+Dev,Baseline BM25,recall@5,0.9416666666666668
+Dev,BM25 до исправления,recall@5,0.9441666666666667
+Dev,BM25 после исправления,recall@5,0.9508333333333333
+Dev,E5 ONNX INT8,recall@5,0.9066666666666666
+Dev,Baseline BM25,recall@10,0.9733333333333333
+Dev,BM25 до исправления,recall@10,0.9725
+Dev,BM25 после исправления,recall@10,0.9758333333333333
+Dev,E5 ONNX INT8,recall@10,0.95
+Dev,Baseline BM25,mrr@10,0.8662083333333334
+Dev,BM25 до исправления,mrr@10,0.8556011904761905
+Dev,BM25 после исправления,mrr@10,0.8771091269841271
+Dev,E5 ONNX INT8,mrr@10,0.8077460317460318
+Dev,Baseline BM25,ndcg@5,0.8769727713528536
+Dev,BM25 до исправления,ndcg@5,0.8688181174235696
+Dev,BM25 после исправления,ndcg@5,0.8886395181631472
+Dev,E5 ONNX INT8,ndcg@5,0.8208969095933846
+Dev,Baseline BM25,search_latency_p50,0.005438465999759501
+Dev,BM25 до исправления,search_latency_p50,0.012017955999908736
+Dev,BM25 после исправления,search_latency_p50,0.005704427000182477
+Dev,E5 ONNX INT8,search_latency_p50,0.019739658000162308
+Dev,Baseline BM25,search_latency_p95,0.006886770999699365
+Dev,BM25 до исправления,search_latency_p95,0.015970886999639333
+Dev,BM25 после исправления,search_latency_p95,0.008281524999802059
+Dev,E5 ONNX INT8,search_latency_p95,0.02609092300008342
+Dev,Baseline BM25,error_rate,0.0
+Dev,BM25 до исправления,error_rate,0.0
+Dev,BM25 после исправления,error_rate,0.0
+Dev,E5 ONNX INT8,error_rate,0.0
+Test,Baseline BM25,text_evidence_recall@5,
+Test,BM25 до исправления,text_evidence_recall@5,
+Test,BM25 после исправления,text_evidence_recall@5,
+Test,E5 ONNX INT8,text_evidence_recall@5,
+Test,Baseline BM25,hit_rate@1,0.8636363636363636
+Test,BM25 до исправления,hit_rate@1,0.7727272727272727
+Test,BM25 после исправления,hit_rate@1,0.7727272727272727
+Test,E5 ONNX INT8,hit_rate@1,0.8636363636363636
+Test,Baseline BM25,hit_rate@3,1.0
+Test,BM25 до исправления,hit_rate@3,0.9090909090909091
+Test,BM25 после исправления,hit_rate@3,1.0
+Test,E5 ONNX INT8,hit_rate@3,1.0
+Test,Baseline BM25,hit_rate@5,1.0
+Test,BM25 до исправления,hit_rate@5,0.9545454545454546
+Test,BM25 после исправления,hit_rate@5,1.0
+Test,E5 ONNX INT8,hit_rate@5,1.0
+Test,Baseline BM25,hit_rate@10,1.0
+Test,BM25 до исправления,hit_rate@10,1.0
+Test,BM25 после исправления,hit_rate@10,1.0
+Test,E5 ONNX INT8,hit_rate@10,1.0
+Test,Baseline BM25,recall@5,0.9772727272727273
+Test,BM25 до исправления,recall@5,0.9318181818181818
+Test,BM25 после исправления,recall@5,0.9772727272727273
+Test,E5 ONNX INT8,recall@5,0.9772727272727273
+Test,Baseline BM25,recall@10,0.9772727272727273
+Test,BM25 до исправления,recall@10,1.0
+Test,BM25 после исправления,recall@10,1.0
+Test,E5 ONNX INT8,recall@10,1.0
+Test,Baseline BM25,mrr@10,0.9242424242424242
+Test,BM25 до исправления,mrr@10,0.8568181818181819
+Test,BM25 после исправления,mrr@10,0.8787878787878788
+Test,E5 ONNX INT8,mrr@10,0.9318181818181818
+Test,Baseline BM25,ndcg@5,0.9246579401544337
+Test,BM25 до исправления,ndcg@5,0.8657662207245465
+Test,BM25 после исправления,ndcg@5,0.896661113521586
+Test,E5 ONNX INT8,ndcg@5,0.9320880206127197
+Test,Baseline BM25,search_latency_p50,0.009726100999614573
+Test,BM25 до исправления,search_latency_p50,0.01565862400093465
+Test,BM25 после исправления,search_latency_p50,0.007563409999875148
+Test,E5 ONNX INT8,search_latency_p50,0.027805516000171338
+Test,Baseline BM25,search_latency_p95,0.013355262999539264
+Test,BM25 до исправления,search_latency_p95,0.02069742700041388
+Test,BM25 после исправления,search_latency_p95,0.010038183000233403
+Test,E5 ONNX INT8,search_latency_p95,0.04115279000006922
+Test,Baseline BM25,error_rate,0.0
+Test,BM25 до исправления,error_rate,0.0
+Test,BM25 после исправления,error_rate,0.0
+Test,E5 ONNX INT8,error_rate,0.0
