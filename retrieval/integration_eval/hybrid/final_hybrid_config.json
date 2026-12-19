@@ -1,0 +1,22 @@
+{
+  "selection_dataset": "Dev200",
+  "configurations_evaluated": 136,
+  "snapshot": "dataset_a_20261219_172123",
+  "methods": {
+    "RRF": {
+      "depth": 100,
+      "k": 10
+    },
+    "Weighted Fusion": {
+      "depth": 125,
+      "alpha": 0.6
+    }
+  },
+  "evaluation_top_k": 50,
+  "source_top_k": 200,
+  "semantic_parent_aggregation": "max",
+  "normalization": "min-max",
+  "missing_score_contribution": 0,
+  "equal_scores_normalization": 1,
+  "fusion_tie_break": "chunk_id"
+}
