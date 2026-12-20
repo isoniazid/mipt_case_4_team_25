@@ -73,6 +73,15 @@ class RetrievalEngine(ABC):
 
 
 def create_engine() -> RetrievalEngine:
-    """Движок участника 1 (app/team_engine.py: BM25 + E5). Встроенной заглушки больше нет."""
-    from .team_engine import TeamEngine
-    return TeamEngine()
+    """Выбор движка Retrieval: team или opensearch. Оба поддерживают BM25 и E5."""
+    backend = os.environ.get("RETRIEVAL_ENGINE", "team")
+
+    if backend == "opensearch":
+        from .opensearch_engine import OpenSearchEngine
+        return OpenSearchEngine()
+
+    if backend == "team":
+        from .team_engine import TeamEngine
+        return TeamEngine()
+
+    raise ValueError(f"Неизвестный движок Retrieval: {backend}")
