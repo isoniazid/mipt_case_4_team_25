@@ -27,3 +27,8 @@ datasets = ["eval/datasets/demo_generation.jsonl"]   # вопросы с гот�
 
 [combos]                      # участник 4 (Егор)
 datasets = ["eval/datasets/demo.jsonl", "eval/datasets/demo_hard.jsonl"]
+
+[combos.weights]              # вес критерия в итоге = баллы организаторов (контракт, раздел 8)
+answers = 35                  # ответ 0/1/2: верный статус и ключевые факты
+sources = 20                  # нужные документы в sources
+retrieval = 15                # HitRate@5 и Recall@5
