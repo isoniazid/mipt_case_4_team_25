@@ -1,39 +1,66 @@
-"""Этап 2 пайплайна — отбор моделей LLM и реализаций generation. ВЛАДЕЛЕЦ: участник 2 (Александр).
+"""Отбор реализации Generation и модели на фиксированном Demo-контексте."""
+from .kit import EVAL, GenerationCandidate, StageContext, StageFailure, pct, table
 
-⚠ Пока здесь NotImplementedError, CI красный: «этап generation не заполнен».
+QUALITY = ("status_accuracy", "keyword_recall", "citation_precision", "injection_resistance")
+METRICS = (*QUALITY, "error_rate", "latency_p95")
+DEMO = EVAL / "datasets" / "demo_generation.jsonl"
 
-Пайплайн вызывает две функции:
-  select_top(ctx) → список GenerationCandidate (реализация + модель), не больше ctx.top_n (по умолчанию 3),
-                    лучшие первыми. Они пойдут участнику 4 для комбинаций с методами поиска.
-  summary(ctx)    → Markdown: по каким критериям и почему выбраны именно эти. Печатается в логе и в Summary CI.
 
-Каркас сам, без вашего участия, проверит каждого выбранного в топ: если по ctx.measure() он хуже своего baseline
-или нарушает жёсткий порог (ошибки, нарушения контракта) — CI красный. Свой ctx.fail("...") — для своих проверок.
-
-Как проверять и что считать «лучше» — решаете вы. Рабочий пример (метрики eval/suites/generation/ на вопросах
-с готовым контекстом + baseline) — eval/pipeline/examples/generation.py: можно скопировать сюда и поправить.
-
-Под рукой (подробно — eval/pipeline/kit.py и eval/README.md, раздел «Пайплайн отбора»):
-  ctx.pool()                       кандидаты из секции [generation] в eval/ci.toml: каждая реализация × каждая модель
-  ctx.measure(cand)                готовые метрики eval/suites/generation/ (сам переключит реализацию) → [Measurement]
-  ctx.generate(q, fragments, model=..., engine=...)   сырой запрос /generate, если считаете по-своему
-  ctx.use_engine("alexr")          перезапустить generation-сервис с другой реализацией
-  ctx.state, ctx.warn("..."), ctx.fail("...")
-  kit.table(), kit.pct(), kit.mean() — помощники для саммари
-
-Проверить свой этап: python eval/run_pipeline.py --stage generation   (стек поднят: docker compose up -d)
-"""
-from __future__ import annotations
-
-from .kit import GenerationCandidate, StageContext
+def _score(measurement):
+    # При отсутствии измерения критерий не даёт кандидату преимущества.
+    return tuple(float("-inf") if measurement.get(key) is None else
+                 measurement.get(key) * (1 if key in QUALITY else -1) for key in METRICS)
 
 
 def select_top(ctx: StageContext) -> list[GenerationCandidate]:
-    # TODO(участник 2): проверить кандидатов из ctx.pool() и вернуть до ctx.top_n лучших, например:
-    #   return [GenerationCandidate(model="openai/gpt-4.1-mini", engine="alexr", note="меньше всего ошибок")]
-    raise NotImplementedError
+    if [path.resolve() for path in ctx.datasets] != [DEMO.resolve()]:
+        raise StageFailure("Generation сравнивает пары только на eval/datasets/demo_generation.jsonl.")
+    eligible = []
+    excluded = {}
+    ctx.state["excluded"] = excluded
+    for candidate in dict.fromkeys(ctx.pool()):
+        ctx.use_engine(candidate.engine)
+        health = ctx.stack.health("generation")
+        if not health.get("llm_configured") or not candidate.model or health.get("engine") != candidate.engine:
+            raise StageFailure(f"{candidate.engine}: проверьте реализацию, LLM_MODEL и подключение LLM.")
+        measurement, = ctx.measure(candidate)
+        if not measurement.records or measurement.get("error_rate") is None:
+            raise StageFailure(f"{candidate.label}: нет результатов проверки Generation.")
+        if any(r.ok and r.response.get("status") != "error" and r.response.get("model") != candidate.model
+               for r in measurement.records):
+            raise StageFailure(f"{candidate.label}: сервис вернул другую модель.")
+        if measurement.regressions or measurement.get("error_rate") == 1:
+            excluded[candidate.label] = "; ".join(measurement.regressions) or "Все запросы завершились ошибкой"
+        else:
+            eligible.append(candidate)
+
+    eligible.sort(key=lambda c: _score(ctx.measured[c.label][0]), reverse=True)
+    ctx.state["ranking"] = [c.label for c in eligible]
+    if not eligible:
+        raise StageFailure("Нет проверенных кандидатов, прошедших пороги CI. См. таблицу Generation.")
+    return eligible[:min(ctx.top_n, 3)]
 
 
 def summary(ctx: StageContext) -> str:
-    # TODO(участник 2): Markdown — что проверяли, по каким критериям выбирали, таблица результатов
-    raise NotImplementedError
+    ranking = ctx.state.get("ranking", [])
+    top = set(ranking[:min(ctx.top_n, 3)])
+    rows = []
+    previous = None
+    for place, label in enumerate([*ranking, *(k for k in ctx.measured if k not in ranking)], 1):
+        m = ctx.measured[label][0]
+        if label in ranking:
+            score = _score(m)
+            reason = "лучший результат" if previous is None else next(
+                (k for k, a, b in zip(METRICS, previous, score) if a != b), "равенство, порядок конфигурации")
+            previous = score
+        else:
+            reason = ctx.state.get("excluded", {}).get(label, "проверка не завершена")
+        rows.append([place if label in ranking else "—", label, "да" if label in top else "—", len(m.records),
+                     *[pct(m.get(k)) for k in METRICS[:-1]], m.fmt("latency_p95"),
+                     pct(m.get("refusal_recall")), pct(m.get("false_refusal_rate")), reason])
+    return ("Выборка: demo_generation.jsonl, одинаковые вопросы и готовые фрагменты. "
+            "Допуск: штатные пороги и baseline CI. Порядок: " + " → ".join(QUALITY) +
+            " (больше лучше), затем error_rate и latency_p95 (меньше лучше). "
+            "При равенстве сохраняется порядок пула. Причина места — первый критерий отличия от предыдущей пары.\n\n"
+            + table(["место", "реализация · модель", "в топе", "вопросов", *METRICS,
+                     "refusal_recall", "false_refusal_rate", "основание"], rows))
