@@ -90,6 +90,9 @@ class LlmClient:
         self.model = (os.environ.get("LLM_MODEL") or "").strip() or None
         self.timeout = min(setting("LLM_TIMEOUT_SEC", 25.0, 0.001), 49)
         self.temperature = setting("LLM_TEMPERATURE", 0.0, 0)
+        # seed — повторяемость ответов (у OpenAI «по возможности»); пусто/off — не передавать
+        seed = (os.environ.get("LLM_SEED") or "42").strip().lower()
+        self.seed = None if seed in {"off", "none", "false"} else setting("LLM_SEED", 42, 0)
         self.max_tokens = setting("LLM_MAX_TOKENS", 512)
         self.token_limit_field = (os.environ.get("LLM_TOKEN_LIMIT_FIELD") or "max_tokens").strip()
         self.context_tokens = setting("LLM_CONTEXT_TOKENS", 8192)
@@ -115,6 +118,7 @@ class LlmClient:
         if model not in self.models:
             raise LlmError("Модель не разрешена для Generation.", "model_policy")
         body = {"model": model, "temperature": self.temperature,
+                **({"seed": self.seed} if self.seed is not None else {}),
                 **completion_options(self.base_url, model, self.max_tokens,
                                      self.token_limit_field, self.reasoning_effort),
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": ""}]}

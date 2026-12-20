@@ -17,6 +17,54 @@ REFUSAL_TEXT = "В доступных источниках недостаточ�
 REFERENCES = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 NUMBERS = re.compile(r"[+−-]?\d+(?:[.,:/–-]\d+)*")
 LINKS = re.compile(r"""https?://[^\s<>"\])]+""", re.I)
+SEPARATORS = {"|", "—", "–", "-", "…", "..."}   # разделители таблиц и пропусков — не слова цитаты
+MIN_SEGMENT_WORDS = 3                            # кусок составной цитаты — не короче трёх слов
+END_PUNCTUATION = ".,;:!?"
+
+
+def quote_pattern(words: list[str], joiner: str = r"\s+") -> str:
+    """Дословный кусок: слова подряд, на границах — не середина слова и не продолжение числа."""
+    pattern = joiner.join(map(re.escape, words))
+    if words[0][0].isalnum():
+        pattern = r"(?<!\w)" + pattern
+    if words[0][0].isdigit():
+        pattern = r"(?<![+−-])(?<!\d[.,:/–-])" + pattern
+    if words[-1][-1].isalnum():
+        pattern += r"(?!\w)"
+    if words[-1][-1].isdigit():
+        pattern += r"(?![.,:/–-]\d)"
+    return pattern
+
+
+def locate_quote(quote: str, original: str, limit: int) -> list[str] | None:
+    """Где цитата во фрагменте (только в видимой LLM части, original[:limit]) → найденные куски текста.
+
+    Сначала — вся цитата одним куском. Если нет — как несколько дословных кусков ПО ПОРЯДКУ: LLM склеивает
+    фразу со строкой таблицы или несколько предложений. Каждый кусок не короче MIN_SEGMENT_WORDS слов,
+    знак препинания в конце куска может отличаться («нормам.» вместо «нормам:»), разделители таблиц «|»
+    не считаются словами. Выдуманное слово, перестановка кусков или куски из 1–2 слов — не найдено (None)."""
+    text = original[:limit + 2]
+    words = quote.split()
+    match = re.search(quote_pattern(words), text) if words else None
+    if match and match.end() <= limit:
+        return [match.group()]
+
+    words = [w for w in words if w not in SEPARATORS]
+    excerpts, pos, i = [], 0, 0
+    while i < len(words):
+        for j in range(len(words), i + MIN_SEGMENT_WORDS - 1, -1):   # самый длинный кусок с позиции i
+            segment = words[i:j]
+            last = segment[-1].rstrip(END_PUNCTUATION)
+            if last:
+                segment = segment[:-1] + [last]
+            match = re.compile(quote_pattern(segment, r"[\s|]+")).search(text, pos)
+            if match and match.end() <= limit:
+                break
+        else:
+            return None
+        excerpts.append(match.group())
+        pos, i = match.end(), j
+    return excerpts or None
 
 
 class Citation(BaseModel, extra="forbid"):
@@ -117,23 +165,13 @@ def verify(reply: Reply, visible: dict[int, tuple[str, int]], model: str | None)
     excerpts = []
     ids = []
     for c in reply.citations:
-        words = c.quote.split()
-        if not words or c.source_id not in visible:
+        if not c.quote.split() or c.source_id not in visible:
             raise LlmError("LLM указала неизвестный источник или пустую цитату.")
-        pattern = r"\s+".join(map(re.escape, words))
-        if words[0][0].isalnum():
-            pattern = r"(?<!\w)" + pattern
-        if words[0][0].isdigit():
-            pattern = r"(?<![+−-])(?<!\d[.,:/–-])" + pattern
-        if words[-1][-1].isalnum():
-            pattern += r"(?!\w)"
-        if words[-1][-1].isdigit():
-            pattern += r"(?![.,:/–-]\d)"
         original, limit = visible[c.source_id]
-        match = re.search(pattern, original[:limit + 2])
-        if not match or match.end() > limit:
+        found = locate_quote(c.quote, original, limit)
+        if not found:
             raise LlmError("Цитата LLM отсутствует в указанном фрагменте.")
-        excerpts.append(match.group())
+        excerpts += found
         ids.append(c.source_id)
 
     evidence = "\n".join(excerpts)
