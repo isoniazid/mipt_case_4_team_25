@@ -23,7 +23,13 @@ if len(list(DEST.glob("*.docx"))) != 88:
         quiet=True
     )
 
+# Доступ на чтение для непривилегированного пользователя Docker.
+for directory in (Path("data"), Path("data/dataset_a"), DEST):
+    directory.chmod(0o755)
+
 files = sorted(DEST.glob("*.docx"))
+for file in files:
+    file.chmod(0o644)
 
 hashes = {
     f.name: hashlib.sha256(f.read_bytes()).hexdigest()
