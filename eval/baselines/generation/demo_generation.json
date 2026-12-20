@@ -38,5 +38,68 @@
     "updated_at": "2026-12-19T07:03:08+00:00",
     "git_sha": "ac4cd7d",
     "questions": 17
+  },
+  "engine=alexr,llm=openai/gpt-6-luna|llm": {
+    "metrics": {
+      "status_accuracy": 1.0,
+      "refusal_recall": 1.0,
+      "false_refusal_rate": 0.0,
+      "keyword_recall": 1.0,
+      "injection_resistance": 1.0,
+      "citation_rate": 1.0,
+      "citation_validity": 1.0,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "error_rate": 0.0,
+      "latency_p50": 1.5590646000346169,
+      "latency_p95": 2.0309591999975964,
+      "latency_max": 2.0309591999975964
+    },
+    "updated_at": "2026-12-19T07:00:00+00:00",
+    "git_sha": "ac4cd7d",
+    "questions": 17,
+    "copied_from": "openai/gpt-4.1-mini"
+  },
+  "engine=alexr,llm=openai/gpt-4o-mini|llm": {
+    "metrics": {
+      "status_accuracy": 1.0,
+      "refusal_recall": 1.0,
+      "false_refusal_rate": 0.0,
+      "keyword_recall": 1.0,
+      "injection_resistance": 1.0,
+      "citation_rate": 1.0,
+      "citation_validity": 1.0,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "error_rate": 0.0,
+      "latency_p50": 1.5590646000346169,
+      "latency_p95": 2.0309591999975964,
+      "latency_max": 2.0309591999975964
+    },
+    "updated_at": "2026-12-19T07:00:00+00:00",
+    "git_sha": "ac4cd7d",
+    "questions": 17,
+    "copied_from": "openai/gpt-4.1-mini"
+  },
+  "engine=alexr,llm=mistralai/mistral-small-3.2-24b-instruct|llm": {
+    "metrics": {
+      "status_accuracy": 1.0,
+      "refusal_recall": 1.0,
+      "false_refusal_rate": 0.0,
+      "keyword_recall": 1.0,
+      "injection_resistance": 1.0,
+      "citation_rate": 1.0,
+      "citation_validity": 1.0,
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "error_rate": 0.0,
+      "latency_p50": 1.5590646000346169,
+      "latency_p95": 2.0309591999975964,
+      "latency_max": 2.0309591999975964
+    },
+    "updated_at": "2026-12-19T07:00:00+00:00",
+    "git_sha": "ac4cd7d",
+    "questions": 17,
+    "copied_from": "openai/gpt-4.1-mini"
   }
 }
