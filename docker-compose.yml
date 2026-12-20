@@ -88,6 +88,7 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_TIMEOUT_SEC: ${LLM_TIMEOUT_SEC:-45}
+      LLM_SEED: ${LLM_SEED:-42}             # повторяемость ответов LLM; off — не передавать seed
       # Какие модели можно запрашивать (кроме LLM_MODEL) и лимит частоты
       LLM_ALLOWED_MODELS: ${LLM_ALLOWED_MODELS:-}
       LLM_REQUESTS_PER_MINUTE: ${LLM_REQUESTS_PER_MINUTE:-30}

@@ -375,6 +375,7 @@ HTTP 200, локальный ответ, `external_source.status = "unavailable"
 | `LLM_BASE_URL` | — | OpenAI-совместимый API (читает generation). Пусто — режим без LLM |
 | `LLM_API_KEY` | — | Ключ LLM |
 | `LLM_MODEL` | — | Модель |
+| `LLM_SEED` | `42` | seed в запросах к LLM для повторяемости ответов (у OpenAI — «по возможности»); `off` — не передавать |
 | `MODELS_DIR` | `./models` | Каталог локальных весов (retrieval, например E5) |
 | `DOCS_PATH` | `./data/documents` | *Только Docker:* папка на компьютере, подключаемая как `/data/documents` |
 | `RETRIEVAL_WITH_TORCH` | `1` | при сборке retrieval-образа запечь модель E5. `0` — сборка быстрее, но тогда ставьте `SEMANTIC_ENABLED=false` (останется только BM25), иначе модель будет качаться при старте |

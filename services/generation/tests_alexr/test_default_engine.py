@@ -158,3 +158,17 @@ def test_provider_profiles(client, fake_llm, monkeypatch, base, model, limit, ef
     for shape in [schema["schema"], *schema["schema"]["$defs"].values()]:
         assert shape["additionalProperties"] is False
         assert set(shape["required"]) == set(shape["properties"])
+
+
+def test_seed_is_sent_for_repeatability(client, fake_llm):
+    fake_llm.replies = [reply()]
+    ask(client)
+    assert fake_llm.requests[0][1]["seed"] == 42
+
+
+def test_seed_can_be_disabled(client, fake_llm, monkeypatch):
+    monkeypatch.setenv("LLM_SEED", "off")
+    monkeypatch.setattr(main.state, "engine", DefaultEngine())
+    fake_llm.replies = [reply()]
+    ask(client)
+    assert "seed" not in fake_llm.requests[0][1]
