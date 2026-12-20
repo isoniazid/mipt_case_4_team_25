@@ -13,6 +13,14 @@ class LlmError(Exception):
     pass
 
 
+def completion_options(base_url: str, model: str | None, max_tokens: int,
+                       token_limit_field: str = "max_tokens", reasoning_effort: str = "") -> dict:
+    if model in {"openai/gpt-6-luna", "gpt-6-luna"} and httpx.URL(base_url).host == "api.proxyapi.ru":
+        token_limit_field = "max_completion_tokens"
+        reasoning_effort = reasoning_effort or "none"
+    return {token_limit_field: max_tokens, **({"reasoning_effort": reasoning_effort} if reasoning_effort else {})}
+
+
 class LlmClient:
     def __init__(self) -> None:
         self.base_url = (os.environ.get("LLM_BASE_URL") or "").strip().rstrip("/")
@@ -29,7 +37,9 @@ class LlmClient:
     def chat(self, system: str, user: str, model: str | None = None) -> str:
         if not self.base_url:
             raise LlmError("LLM не настроена (LLM_BASE_URL / LLM_MODEL)")
-        body = {"model": model or self.model, "temperature": self.temperature, "max_tokens": self.max_tokens,
+        model = model or self.model
+        body = {"model": model, "temperature": self.temperature,
+                **completion_options(self.base_url, model, self.max_tokens),
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         for attempt in (1, 2):

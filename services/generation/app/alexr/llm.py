@@ -6,6 +6,7 @@ from collections import deque
 
 import httpx
 
+from ..llm import completion_options
 from .admission import setting
 from .tokens import token_counter
 
@@ -106,13 +107,13 @@ class LlmClient:
     def request_body(self, model: str, system: str, schema: dict) -> dict:
         if model not in self.models:
             raise LlmError("Модель не разрешена для Generation.", "model_policy")
-        body = {"model": model, "temperature": self.temperature, self.token_limit_field: self.max_tokens,
+        body = {"model": model, "temperature": self.temperature,
+                **completion_options(self.base_url, model, self.max_tokens,
+                                     self.token_limit_field, self.reasoning_effort),
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": ""}]}
         if self.response_format == "json_schema":
             body["response_format"] = {"type": "json_schema",
                                        "json_schema": {"name": "grounded_answer", "strict": True, "schema": schema}}
-        if self.reasoning_effort:
-            body["reasoning_effort"] = self.reasoning_effort
         return body
 
     async def chat(self, body: dict, deadline: float) -> str:
