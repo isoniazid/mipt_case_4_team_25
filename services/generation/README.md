@@ -4,51 +4,29 @@
 возвращает ответ со ссылками `[n]` или отказ.
 Контракт: [`contracts/generation.md`](../../contracts/generation.md).
 
-Сервис **уже работает из коробки**. Движок `default` — это рабочий пример: промпт → LLM → разбор ссылок →
-отказ по маркеру `НЕДОСТАТОЧНО_ДАННЫХ`. Без LLM он отдаёт самый релевантный фрагмент как есть. Дальше
-его можно улучшать прямо на месте или написать свой движок рядом.
+Реализация одна — **AlexR** (`app/alexr/`, подробно — [README_ALEXR.md](README_ALEXR.md)): строгий JSON-ответ LLM,
+проверка цитат и чисел, бюджет контекста в токенах, лимиты тела, очередь, дедлайн запроса, circuit breaker.
+Без LLM отдаёт самый релевантный фрагмент как есть. Прежняя учебная реализация `default` удалена.
 
 ## Что где лежит
 
 ```
 services/generation/
   app/
-    asgi.py            точка входа контейнера: выбирает реализацию по GENERATION_ENGINE
-    main.py            HTTP: /health, /generate                         ← не трогать
+    asgi.py            точка входа контейнера (uvicorn app.asgi:app) → app/alexr
     schemas.py         контракт (поля запросов/ответов)                  ← не трогать без согласования
-    engine.py          интерфейс движка + выбор (GENERATION_ENGINE)      ← точка подключения
-    default_engine.py  рабочий пример: контекст, промпт, цитаты, отказ   ← можно править
-    llm.py             клиент OpenAI-совместимого API (ретрай, таймаут)
-    alexr/             защищённый сервис AlexR (GENERATION_ENGINE=alexr) — см. README_ALEXR.md
-  prompts/
-    system.txt         системный промпт (правила ответа)                 ← можно править
-    user.txt           шаблон: {context} и {question}
+    envfile.py         чтение .env из корня репозитория
+    alexr/             реализация: asgi.py (HTTP), default_engine.py (контекст, промпт, проверка цитат),
+                       llm.py (клиент LLM, политика моделей, лимиты), admission.py (очередь), tokens.py, prompts/
   tests/
-    test_contract.py   проверки контракта — должны проходить для ЛЮБОГО движка (не удалять)
-    test_default_engine.py  тесты с фейковой LLM (без сети и денег) — пример, как писать свои
+    test_contract.py   проверки контракта HTTP на сервисе как в контейнере (не удалять)
+  tests_alexr/         тесты реализации с фейковой LLM (без сети и денег)
   Dockerfile, requirements.txt, requirements-dev.txt
 ```
 
-Движок — это класс с одним методом (см. `app/engine.py`):
-
-```python
-class MyEngine(GenerationEngine):
-    name = "my"
-    def generate(self, question: str, fragments: list[Fragment], model: str | None = None) -> Generation:
-        # Generation(status="answered" | "insufficient_evidence" | "error", answer=..., citations=[id, ...], model=...)
-```
-
-Чтобы подключить свой движок, добавь ветку в `create_engine()` в `engine.py` и задай `GENERATION_ENGINE=<имя>` в `.env`.
-
-Реализации, которые уже есть (контейнер стартует `uvicorn app.asgi:app`, а `app/asgi.py` выбирает по `GENERATION_ENGINE`):
-
-| `GENERATION_ENGINE` | Что это |
-|---|---|
-| `default` | код команды: `app/main.py` + `default_engine.py` |
-| `alexr` | защищённый сервис AlexR: `app/alexr/` — лимиты тела и очереди, дедлайн запроса, строгий JSON-ответ LLM, проверка цитат и чисел в ответе. Разрешённые модели — `LLM_ALLOWED_MODELS`, лимит частоты — `LLM_REQUESTS_PER_MINUTE` |
-
-CI прогоняет eval для **обеих** реализаций и кладёт сводную таблицу в Summary запуска (см. `docs/CI.md`).
-Тесты AlexR (`tests_alexr/`) CI запускает отдельно: `pytest -o addopts= tests_alexr`.
+Разрешённые модели — `LLM_ALLOWED_MODELS` (плюс всегда `LLM_MODEL`), лимит частоты — `LLM_REQUESTS_PER_MINUTE`.
+`GENERATION_ENGINE` оставлен как точка расширения пайплайна отбора (`[generation] engines` в `eval/ci.toml`),
+сейчас допустимо только `alexr`.
 
 **Что в зоне участника 2 по плану:** промпты и формирование контекста, проверяемые цитаты, механизм отказа,
 обработка ошибок LLM, повторяемость (temperature 0), защита от инструкций внутри документов.
@@ -74,7 +52,7 @@ LLM_MODEL=openai/gpt-4.1-mini
 python -m venv .venv
 .venv\Scripts\activate            # Linux/macOS: source .venv/bin/activate
 pip install -r requirements-dev.txt
-uvicorn app.main:app --reload --port 8002
+uvicorn app.asgi:app --reload --port 8002
 ```
 
 Открой http://localhost:8002/docs: там можно отправить `/generate` с фрагментами прямо из браузера.
@@ -88,18 +66,18 @@ Invoke-RestMethod -Method Post http://localhost:8002/generate -ContentType "appl
 ## Тесты
 
 ```powershell
-pytest            # из services/generation, venv активирован
+pytest                              # из services/generation, venv активирован: контракт (tests/)
+pytest -o addopts= tests_alexr      # тесты реализации — отдельным прогоном, у них свой conftest
 ```
 
-Тесты **не ходят** в настоящую LLM: она подменяется фикстурой `fake_llm` (см. `tests/conftest.py`).
-Так CI бесплатный и стабильный. Пример:
+Тесты **не ходят** в настоящую LLM: она подменяется фикстурой `fake_llm` (`tests_alexr/conftest.py`),
+так CI бесплатный и стабильный. Пример:
 
 ```python
 def test_my_refusal(client, fake_llm):
-    fake_llm.replies = [(200, "НЕДОСТАТОЧНО_ДАННЫХ")]          # что «ответит» LLM
+    fake_llm.replies = [(200, '{"status": "insufficient_evidence", "answer": "", "citations": []}')]
     body = client.post("/generate", json={"question": "...", "fragments": [...]}).json()
     assert body["status"] == "insufficient_evidence"
-    assert "НЕДОСТАТОЧНО" in fake_llm.requests[-1]["messages"][0]["content"]   # что ушло в LLM
 ```
 
 ## В Docker

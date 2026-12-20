@@ -226,7 +226,8 @@ def main() -> int:
     ap.add_argument("--config", type=Path, default=HERE / "ci.toml")
     ap.add_argument("--stage", default="retrieval,generation,combos", help="какие этапы запускать, через запятую")
     ap.add_argument("--dry-run", action="store_true", help="проверить конфиг, показать план и выйти")
-    ap.add_argument("--print", choices=["first-engine", "allowed-models"], help="значение из конфига (для ci.yml)")
+    ap.add_argument("--print", choices=["first-engine", "first-model", "allowed-models"],
+                    help="значение из конфига (для ci.yml)")
     ap.add_argument("--limit", type=int, help="первые N вопросов каждого набора — быстрая проверка, без сравнения с baseline")
     ap.add_argument("--update-baseline", action="store_true", help="записать baseline всем прогнанным вариантам")
     ap.add_argument("--examples", action="store_true",
@@ -246,7 +247,10 @@ def main() -> int:
         return 2
     gen = cfg["generation"]
     if args.print == "first-engine":
-        print((gen.get("engines") or ["default"])[0])
+        print((gen.get("engines") or ["alexr"])[0])
+        return 0
+    if args.print == "first-model":
+        print((gen.get("models") or [""])[0])
         return 0
     if args.print == "allowed-models":
         print(",".join(gen.get("models") or []))
@@ -262,7 +266,7 @@ def main() -> int:
 
     print(f"Корпус: {cfg['documents'].relative_to(ROOT).as_posix()}, топ: {cfg['top_n']}")
     print(f"  retrieval  — методы {cfg['retrieval'].get('methods') or ['all']}, наборы {cfg['retrieval']['datasets']}")
-    print(f"  generation — реализации {gen.get('engines') or ['default']} × модели {gen.get('models') or ['LLM_MODEL']}, "
+    print(f"  generation — реализации {gen.get('engines') or ['alexr']} × модели {gen.get('models') or ['LLM_MODEL']}, "
           f"наборы {gen['datasets']}")
     print(f"  combos     — топ retrieval × топ generation, наборы {cfg['combos']['datasets']}")
     print(f"Этапы: {', '.join(stages)}")

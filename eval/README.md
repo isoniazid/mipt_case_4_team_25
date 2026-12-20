@@ -101,7 +101,7 @@ python eval/run_pipeline.py --examples              # незаполненные
 
 Отчёт — `eval/results/pipeline-report.md`, данные (топы, метрики комбинаций, победитель) — `eval/results/pipeline.json`.
 Новый вариант без baseline помечается `🆕` и сам по себе ничего не валит; чтобы он начал проверяться —
-`--update-baseline` с той же `LLM_MODEL`, что в CI, и коммит `eval/baselines/`.
+`--update-baseline` с теми же моделями, что в `eval/ci.toml`, и коммит `eval/baselines/`.
 
 ## Запуск
 
@@ -202,12 +202,8 @@ run_eval отвечает на вопрос «не стало ли хуже» (�
 метрики, лучшее значение в столбце выделено жирным. Её же CI кладёт в Summary запуска.
 
 ```powershell
-# одна реализация generation, все методы поиска
-python eval/run_eval.py --retriever all --out-json eval-results.json
-# вторая реализация generation (AlexR) — перезапустить контейнер и прогнать generation и e2e ещё раз
-$env:GENERATION_ENGINE="alexr"; docker compose up -d --no-deps generation
-python eval/run_eval.py --stage generation,e2e --retriever all --out-json eval-results-alexr.json
-python eval/compare.py eval-results.json eval-results-alexr.json --out comparison.md
+python eval/run_eval.py --retriever all --llm-model openai/gpt-4.1-mini,openai/gpt-4o-mini --out-json eval-results.json
+python eval/compare.py eval-results.json --out comparison.md
 ```
 
 ## Где писать свои метрики

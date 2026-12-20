@@ -18,9 +18,9 @@
 #
 # LLM (Settings → Secrets and variables → Actions) — обязательна, без неё CI красный.
 #   Secrets:   LLM_API_KEY — единственное секретное значение
-#   Variables: LLM_BASE_URL, LLM_MODEL — НЕ секреты: значение секрета GitHub заменяет на *** везде в логах
-#              и Summary, и имя модели в отчётах превратилось бы в ***. (Старые секреты с этими именами
-#              тоже читаются, но тогда модель снова будет ***.)
+#   Variables: LLM_BASE_URL — НЕ секрет: значение секрета GitHub заменяет на *** везде в логах и Summary.
+#              Модели — не в настройках репозитория, а в eval/ci.toml ([generation] models; первая — модель
+#              по умолчанию). Секреты LLM_BASE_URL / LLM_MODEL и Variable LLM_MODEL CI не читает — их можно удалить.
 # Необязательные переменные (Variables):
 #   RETRIEVAL_WITH_TORCH — запечь E5 в образ retrieval (по умолчанию 1)
 # Модели, методы поиска, реализации generation и наборы вопросов — НЕ здесь, а в eval/ci.toml.
@@ -108,20 +108,22 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Тесты алгоритма отбора Retrieval
+      - name: Тесты кода этапов пайплайна (eval/tests)
         run: |
           pip install pytest
-          python -m pytest eval/tests/test_retrieval_pipeline.py -v
+          python -m pytest eval/tests -v   # тесты кода всех этапов пайплайна (retrieval, generation, комбинации)
       - name: Конфиг пайплайна (eval/ci.toml)
         run: python eval/run_pipeline.py --dry-run
       - name: .env для стека (LLM — только если задана)
         env:
-          # Адрес и модель — из Variables (не маскируются), ключ — из Secrets
-          LLM_BASE_URL: ${{ vars.LLM_BASE_URL || secrets.LLM_BASE_URL }}
+          # Адрес — из Variables, ключ — из Secrets. Модели — из eval/ci.toml ([generation] models): модель
+          # по умолчанию (для /ask без llm_model) — первая в списке. Секреты с адресом/моделью не читаются:
+          # GitHub маскирует значение переданного секрета (*** вместо имени модели)
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          LLM_MODEL: ${{ vars.LLM_MODEL || secrets.LLM_MODEL }}
         run: |
           models=$(python eval/run_pipeline.py --print allowed-models)
+          LLM_MODEL=$(python eval/run_pipeline.py --print first-model)
           {
             echo "LLM_BASE_URL=${LLM_BASE_URL}"
             echo "LLM_API_KEY=${LLM_API_KEY}"
@@ -134,9 +136,9 @@ jobs:
           } > .env
           # Без LLM пайплайн мерил бы заглушку (extractive) и тесты LLM пропускались бы — это не проверка
           if [ -z "$LLM_BASE_URL" ] || [ -z "$LLM_API_KEY" ] || [ -z "$LLM_MODEL" ]; then
-            echo "::error::LLM не настроена: нужны Variables LLM_BASE_URL, LLM_MODEL и Secret LLM_API_KEY (docs/CI.md)"; exit 1
+            echo "::error::LLM не настроена: нужны Variable LLM_BASE_URL, Secret LLM_API_KEY и модели в [generation] models файла eval/ci.toml (docs/CI.md)"; exit 1
           fi
-          echo "LLM: ${LLM_MODEL}; модели пайплайна: ${models:-только она}"
+          echo "LLM по умолчанию: ${LLM_MODEL}; модели пайплайна: ${models}"
       - name: Сборка и запуск стека
         run: |
           GENERATION_ENGINE=$(python eval/run_pipeline.py --print first-engine) docker compose up -d --build

@@ -26,7 +26,7 @@ Get-Content -Encoding utf8 .\alexr-ollama.env.example | ForEach-Object {
 python -m uvicorn app.alexr.asgi:app --host 127.0.0.1 --port 8002 --workers 1 --no-access-log
 ```
 
-`app.alexr.asgi:app` запускает защищённый сервис. Обычная точка входа `app.main:app` запускает исходный командный вариант. Gateway в обоих случаях использует прежний `GENERATION_URL`.
+`app.alexr.asgi:app` запускает сервис; контейнер стартует `app.asgi:app`, которая указывает на то же приложение. Прежний командный вариант (`app.main:app`, реализация `default`) удалён. Gateway использует прежний `GENERATION_URL`.
 
 ## Бюджет контекста
 

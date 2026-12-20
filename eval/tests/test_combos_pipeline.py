@@ -44,7 +44,7 @@ class Ctx:
         self.warnings.append(message)
 
 
-def combo(method="bm25", engine="default", model="m"):
+def combo(method="bm25", engine="alexr", model="m"):
     return Combo(RetrievalCandidate(method), GenerationCandidate(model, engine))
 
 
@@ -198,7 +198,7 @@ def test_cheaper_model_wins_when_quality_is_close():
     model, text, _ = two_models(cheap_wrong=1)
     assert model == "cheap"
     assert "дешевле" in text and "в 10.0 раза" in text and "решила цена" in text
-    assert "| 🏆 1 | `bm25 + default · cheap`" in text
+    assert "| 🏆 1 | `bm25 + alexr · cheap`" in text
 
 
 def test_price_does_not_beat_proven_quality():
@@ -288,7 +288,7 @@ def test_full_pipeline_picks_winner_and_writes_report(monkeypatch, tmp_path):
 
     def call(base, method, path, body=None, timeout=0):
         if path == "/health":
-            generation = {"status": "ok", "engine": "default", "model": "test-model"}
+            generation = {"status": "ok", "engine": "alexr", "model": "test-model"}
             search = {"status": "ok", "engine": "test", "methods": ["bm25", "semantic"], "default_method": "bm25"}
             return 200, {**search, **generation, "index_ready": True, "llm_configured": True,
                          "components": {"retrieval": search, "generation": generation}}, 0.0
@@ -305,7 +305,7 @@ def test_full_pipeline_picks_winner_and_writes_report(monkeypatch, tmp_path):
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     config = tmp_path / "ci.toml"
     config.write_text('documents = "data/demo"\n[retrieval]\nmethods = ["all"]\ndatasets = ["eval/datasets/demo.jsonl"]\n'
-                      '[generation]\nengines = ["default"]\ndatasets = ["eval/datasets/demo_generation.jsonl"]\n'
+                      '[generation]\nengines = ["alexr"]\ndatasets = ["eval/datasets/demo_generation.jsonl"]\n'
                       '[combos]\ndatasets = ["eval/datasets/demo.jsonl", "eval/datasets/demo_hard.jsonl"]\n', encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["run_pipeline.py", "--stage", "combos", "--config", str(config),
                                       "--out-dir", str(tmp_path)])

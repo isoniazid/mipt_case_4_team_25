@@ -3,13 +3,12 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
 
-from ..engine import Generation as TeamGeneration
 from ..schemas import Fragment
 from .llm import LlmClient, LlmError
 
@@ -32,7 +31,12 @@ class Reply(BaseModel, extra="forbid"):
 
 
 @dataclass
-class Generation(TeamGeneration):
+class Generation:
+    status: str                      # "answered" | "insufficient_evidence" | "error"
+    answer: str
+    citations: list[int] = field(default_factory=list)
+    model: str | None = None
+    error_message: str | None = None
     failure_reason: str | None = None
 
 
