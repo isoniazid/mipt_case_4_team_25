@@ -6,11 +6,18 @@ from collections import deque
 
 import httpx
 
-from ..llm import completion_options
 from .admission import setting
 from .tokens import token_counter
 
 log = logging.getLogger("generation.llm")
+
+
+def completion_options(base_url: str, model: str | None, max_tokens: int,
+                       token_limit_field: str = "max_tokens", reasoning_effort: str = "") -> dict:
+    if model in {"openai/gpt-6-luna", "gpt-6-luna"} and httpx.URL(base_url).host == "api.proxyapi.ru":
+        token_limit_field = "max_completion_tokens"
+        reasoning_effort = reasoning_effort or "none"
+    return {token_limit_field: max_tokens, **({"reasoning_effort": reasoning_effort} if reasoning_effort else {})}
 
 
 class LlmError(Exception):

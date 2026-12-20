@@ -1,22 +1,4 @@
 {
-  "engine=simple,retriever=bm25|any": {
-    "metrics": {
-      "error_rate": 0.0,
-      "search_latency_p50": 0.0034383999882265925,
-      "search_latency_p95": 0.0245606999960728,
-      "hit_rate@1": 1.0,
-      "hit_rate@3": 1.0,
-      "hit_rate@5": 1.0,
-      "hit_rate@10": 1.0,
-      "recall@5": 1.0,
-      "recall@10": 1.0,
-      "mrr@10": 1.0,
-      "ndcg@5": 1.0
-    },
-    "updated_at": "2026-12-18T19:16:46+00:00",
-    "git_sha": "5afc0b8",
-    "questions": 15
-  },
   "engine=team,retriever=bm25|any": {
     "metrics": {
       "text_evidence_recall@5": null,

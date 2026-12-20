@@ -12,7 +12,6 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY app ./app
-COPY prompts ./prompts
 
 # Cache tokenizer data during the build so the standard profiles work offline.
 ENV HF_HOME=/opt/tokenizers/hf TIKTOKEN_CACHE_DIR=/opt/tokenizers/openai

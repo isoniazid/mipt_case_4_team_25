@@ -63,7 +63,7 @@ class GenerationCandidate:
     """Кандидат этапа generation: реализация generation-сервиса + модель LLM.
     model=None — модель по умолчанию (LLM_MODEL; без LLM — extractive)."""
     model: str | None = None
-    engine: str = "default"
+    engine: str = "alexr"
     note: str = ""
 
     @property

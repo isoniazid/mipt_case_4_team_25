@@ -18,12 +18,13 @@ methods = ["all"]
 datasets = ["eval/datasets/demo.jsonl", "eval/datasets/demo_hard.jsonl"]
 
 [generation]                  # участник 2 (Александр)
-# Пул: каждая реализация generation-сервиса × каждая модель. Пустой models — только LLM_MODEL из настроек.
+# Пул: реализация generation-сервиса × каждая модель. models в CI обязателен: первая модель — модель
+# по умолчанию стека (для /ask без llm_model и интеграционных тестов), LLM_MODEL в настройках репозитория не нужен.
 # Пул для ProxyAPI (https://api.proxyapi.ru/v1). Параметры Luna выбираются по модели при каждом запросе.
-engines = ["default", "alexr"]
+engines = ["alexr"]   # реализация generation одна; список — точка расширения на будущее
 models = [
+    "openai/gpt-4.1-mini",        # первая — модель по умолчанию стека в CI
     "openai/gpt-6-luna",
-    "openai/gpt-4.1-mini",
     "openai/gpt-4o-mini",
     "mistralai/mistral-small-3.2-24b-instruct",
 ]
