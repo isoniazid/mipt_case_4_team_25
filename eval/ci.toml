@@ -19,10 +19,14 @@ datasets = ["eval/datasets/demo.jsonl", "eval/datasets/demo_hard.jsonl"]
 
 [generation]                  # участник 2 (Александр)
 # Пул: каждая реализация generation-сервиса × каждая модель. Пустой models — только LLM_MODEL из настроек.
-# Модели — у провайдера из LLM_BASE_URL (ProxyAPI: "openai/gpt-4.1-mini", "openai/gpt-4o-mini", ...);
-# модели с рассуждениями (o3, o4-mini, gpt-5) не берите — они не принимают temperature 0.
+# Пул для ProxyAPI (https://api.proxyapi.ru/v1). Параметры Luna выбираются по модели при каждом запросе.
 engines = ["default", "alexr"]
-models = []
+models = [
+    "openai/gpt-6-luna",
+    "openai/gpt-4.1-mini",
+    "openai/gpt-4o-mini",
+    "mistralai/mistral-small-3.2-24b-instruct",
+]
 datasets = ["eval/datasets/demo_generation.jsonl"]   # вопросы с готовым контекстом — поиск не влияет
 
 [combos]                      # участник 4 (Егор)
