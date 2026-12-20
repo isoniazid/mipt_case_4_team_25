@@ -12,7 +12,7 @@
 Балл за ответ считается по разметке вопроса, без LLM-судьи: повторяемо и без лишних платных запросов.
   2 — верный статус и все ключевые факты (или верный отказ); 1 — часть фактов; 0 — остальное.
 Ключевые факты — answer_must_contain. Если их в разметке нет, ответ сравнивается с reference_answer по значимым
-словам: от 60% — 2 балла, от 30% — 1. Пороги сверены с LLM-судьёй на 47 ответах по Dataset A (корреляция 0,78).
+словам: от 60% — 2 балла, от 30% — 1. Пороги сверены с LLM-судьёй на 47 ответах по Dataset A (корреляция 0,75).
 
 К выбору допускаются только комбинации без нарушений контракта, технических ошибок и ухудшений к baseline.
 
@@ -37,6 +37,14 @@ REFERENCE_FULL, REFERENCE_PART = 0.6, 0.3   # доля слов эталона �
 _CITATION = re.compile(r"\[\d+\]")
 _THOUSANDS = re.compile(r"(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))")
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+# Числа словами: «в течение двух дней» = «2 дня». «Один» не переводим: «один из», «один на один» — не число
+_NUMERALS = {form: str(value) for value, forms in {
+    2: "два две двух двум двумя", 3: "три трех трем тремя", 4: "четыре четырех четырем четырьмя", 5: "пять пяти пятью",
+    6: "шесть шести шестью", 7: "семь семи семью", 8: "восемь восьми восемью", 9: "девять девяти девятью",
+    10: "десять десяти десятью", 12: "двенадцать двенадцати", 14: "четырнадцать четырнадцати",
+    15: "пятнадцать пятнадцати", 20: "двадцать двадцати", 30: "тридцать тридцати",
+}.items() for form in forms.split()}
+_NUMERAL = re.compile(r"\b(?:" + "|".join(_NUMERALS) + r")\b")
 
 
 # ------------------------------------------------------------------ оценка одного вопроса
@@ -59,8 +67,9 @@ class Grade:
 
 
 def _clean(text: str) -> str:
-    """Без ссылок [1] и пробелов внутри чисел: «150 000» → «150000»."""
-    return _THOUSANDS.sub("", _CITATION.sub(" ", normalize(text)))
+    """Без ссылок [1] и пробелов внутри чисел: «150 000» → «150000»; «семь» → «7»."""
+    text = _THOUSANDS.sub("", _CITATION.sub(" ", normalize(text)))
+    return _NUMERAL.sub(lambda m: _NUMERALS[m.group()], text)
 
 
 def _numbers(text: str) -> set[str]:
@@ -75,6 +84,11 @@ def _has_fact(fact: str, answer: str) -> bool:
     return fact in _clean(answer)
 
 
+def _key_words(text: str) -> set[str]:
+    """Значимые слова (по основе) и числа — для сравнения с эталонным ответом."""
+    return stems(_clean(text)) | _numbers(text)
+
+
 def _answer_points(item: dict, answer: str) -> tuple[int, str, bool]:
     """→ (балл 0/1/2, что не так, было ли с чем сверить) для ответа, который и должен был быть дан."""
     facts = item.get("answer_must_contain") or []
@@ -83,9 +97,9 @@ def _answer_points(item: dict, answer: str) -> tuple[int, str, bool]:
         if not lost:
             return 2, "", True
         return int(len(lost) < len(facts)), "нет фактов: " + ", ".join(lost), True
-    reference = stems(item.get("reference_answer") or "")
+    reference = _key_words(item.get("reference_answer") or "")
     if reference:
-        share = len(reference & stems(answer)) / len(reference)
+        share = len(reference & _key_words(answer)) / len(reference)
         points = 2 if share >= REFERENCE_FULL else 1 if share >= REFERENCE_PART else 0
         return points, "" if points == 2 else f"мало общего с эталоном: {share:.0%} слов", True
     return 2, "", False

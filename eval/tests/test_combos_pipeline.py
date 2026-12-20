@@ -77,6 +77,19 @@ def test_number_is_not_found_inside_other_number_or_citation(answer):
     assert combos.grade(record({**ANSWER, "answer_must_contain": ["3"]}, answer=answer)).answers == 0
 
 
+@pytest.mark.parametrize("fact, answer, points", [
+    ("2", "В течение двух рабочих дней", 2), ("3 рабочих дней", "В течение трёх рабочих дней", 2),
+    ("1", "Это один из документов", 0)])
+def test_number_written_as_word(fact, answer, points):
+    assert combos.grade(record({**ANSWER, "answer_must_contain": [fact]}, answer=answer)).answers == points
+
+
+def test_reference_number_written_as_word():
+    item = {**ANSWER, "answer_must_contain": [], "reference_answer": "Через семь дней."}
+    assert combos.grade(record(item, answer="Не позднее 7 дней")).answers == 2
+    assert combos.grade(record(item, answer="Не позднее 17 дней")).answers == 0
+
+
 def test_text_fact_is_case_insensitive():
     item = {**ANSWER, "answer_must_contain": ["запрещено"]}
     assert combos.grade(record(item, answer="Использование Запрещено.")).answers == 2
