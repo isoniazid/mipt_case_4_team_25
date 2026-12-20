@@ -14,6 +14,10 @@
 Ключевые факты — answer_must_contain. Если их в разметке нет, ответ сравнивается с reference_answer по значимым
 словам: от 60% — 2 балла, от 30% — 1. Пороги сверены с LLM-судьёй на 47 ответах по Dataset A (корреляция 0,75).
 
+Сначала качество, потом цена: если отрыв лидера меньше веса одного вопроса (price_margin), преимущество не доказано,
+и из близких комбинаций побеждает та, у которой дешевле модель. Цены моделей — [combos.prices] в eval/ci.toml.
+Скорость не учитывается: она зависит от сети, а контракт в пределах 60 с её не оценивает.
+
 К выбору допускаются только комбинации без нарушений контракта, технических ошибок и ухудшений к baseline.
 
 Проверить этап: python eval/run_pipeline.py --stage combos;  тесты: python -m pytest eval/tests
@@ -32,6 +36,7 @@ WEIGHTS = {"answers": 35.0, "sources": 20.0, "retrieval": 15.0}
 TITLES = {"answers": "ответы", "sources": "источники", "retrieval": "поиск"}
 TOP_K = 5
 SHOW_QUESTIONS = 5
+INPUT_PER_OUTPUT = 10     # на один токен ответа в RAG приходится примерно 10 токенов вопроса и фрагментов
 REFERENCE_FULL, REFERENCE_PART = 0.6, 0.3   # доля слов эталона для 2 и 1 балла
 
 _CITATION = re.compile(r"\[\d+\]")
@@ -150,10 +155,34 @@ def _weights(ctx: StageContext) -> dict[str, float]:
     if not isinstance(custom, dict) or set(custom) - set(WEIGHTS):
         raise StageFailure(f"[combos.weights]: допустимы только ключи {', '.join(WEIGHTS)}")
     weights = {**WEIGHTS, **custom}
-    valid = all(isinstance(w, (int, float)) and not isinstance(w, bool) and w >= 0 for w in weights.values())
-    if not valid or not sum(weights.values()):
+    if not all(_is_number(w) for w in weights.values()) or not sum(weights.values()):
         raise StageFailure("[combos.weights]: веса — числа не меньше 0, хотя бы один больше 0")
     return weights
+
+
+def _is_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
+
+
+def _price(ctx: StageContext, model: str | None) -> float | None:
+    """Средняя цена 1 млн токенов модели, $ (None — в [combos.prices] её нет)."""
+    prices = ctx.config.get("prices") or {}
+    if not isinstance(prices, dict):
+        raise StageFailure("[combos.prices]: нужны строки вида \"модель\" = { input = 0.4, output = 1.6 }")
+    entry = prices.get(model)
+    if entry is None:
+        return None
+    if not isinstance(entry, dict) or not _is_number(entry.get("input")) or not _is_number(entry.get("output")):
+        raise StageFailure(f"[combos.prices]: у «{model}» нужны input и output — цена 1 млн токенов, число не меньше 0")
+    return (INPUT_PER_OUTPUT * entry["input"] + entry["output"]) / (INPUT_PER_OUTPUT + 1)
+
+
+def _margin(ctx: StageContext, best: ComboResult) -> float:
+    """Отрыв в баллах, до которого комбинации считаются равными по качеству."""
+    questions = ctx.config.get("price_margin", 1)
+    if not _is_number(questions):
+        raise StageFailure("[combos] price_margin: число вопросов, не меньше 0")
+    return questions * 100 / len(best.data["grades"])
 
 
 def score(grades: list[Grade], weights: dict[str, float]) -> dict[str, float | None]:
@@ -174,6 +203,9 @@ def evaluate(combo: Combo, ctx: StageContext) -> ComboResult:
     metrics["status_accuracy"] = mean(m.get("status_accuracy") for m in ms)
     metrics["mrr@5"] = mean(m.get("mrr@5") for m in ms)
     metrics["latency_p95"] = max((m.get("latency_p95") or 0.0 for m in ms), default=None)
+    # Модель по умолчанию в комбинации не названа — её имя есть в метке замера
+    model = combo.generation.model or (ms[0].variant.rpartition("llm=")[2] if ms else None)
+    metrics["price"] = _price(ctx, model)
 
     # В regressions попадают и ухудшения к baseline, и жёсткие пороги: ошибки, нарушения контракта, время > 60 с
     problems = [f"{m.dataset}: {r}" for m in ms for r in m.regressions]
@@ -188,15 +220,25 @@ def evaluate(combo: Combo, ctx: StageContext) -> ComboResult:
 
 # ------------------------------------------------------------------ выбор победителя
 
-def _rank_key(r: ComboResult) -> tuple[float, float, float]:
-    """Больше — лучше: итоговый балл → MRR@5 → скорость. Скорость решает только при полном равенстве."""
-    m = r.metrics
-    return round(m.get("score") or 0.0, 6), round(m.get("mrr@5") or 0.0, 6), -(m.get("latency_p95") or 0.0)
+def _rank_key(r: ComboResult) -> tuple[float, float]:
+    """Качество, больше — лучше: итоговый балл → MRR@5. При равенстве остаётся порядок этапов 1 и 2 (лучшие первыми)."""
+    return round(r.metrics.get("score") or 0.0, 6), round(r.metrics.get("mrr@5") or 0.0, 6)
 
 
 def pick_winner(results: list[ComboResult], ctx: StageContext) -> ComboResult | None:
     passed = [r for r in results if r.passed]
-    return max(passed, key=_rank_key) if passed else None
+    if not passed:
+        return None
+    best = max(passed, key=_rank_key)
+    margin = _margin(ctx, best)
+    close = [r for r in passed if r is best or best.metrics["score"] - r.metrics["score"] < max(margin, 1e-6)]
+    unpriced = sorted({r.combo.generation.label for r in close if r.metrics["price"] is None})
+    if unpriced:
+        if len({r.combo.generation for r in close}) > 1:
+            ctx.warn(f"цена не учтена, выбор только по качеству: в [combos.prices] нет {', '.join(unpriced)}")
+        return best
+    cheapest = min(r.metrics["price"] for r in close)
+    return max((r for r in close if r.metrics["price"] == cheapest), key=_rank_key)
 
 
 # ------------------------------------------------------------------ саммари
@@ -216,25 +258,33 @@ def _short(text: str, n: int = 90) -> str:
 
 
 def _against(winner: ComboResult, other: ComboResult) -> list[str]:
-    """Почему победитель лучше второго места: разница по критериям и по конкретным вопросам."""
+    """Чем победитель отличается от ближайшей по баллам комбинации: критерии, вопросы, цена."""
     gap = winner.metrics["score"] - other.metrics["score"]
     one_question = 100 / len(winner.data["grades"])
-    lines = [f"- Второе место — `{other.combo.label}`: {_points(other.metrics['score'])}, отрыв {_points(gap)}."]
+    ours, theirs_price = winner.metrics["price"], other.metrics["price"]
+    cheaper = ours is not None and theirs_price is not None and ours < theirs_price
+    lines = [f"- Ближайшая по баллам — `{other.combo.label}`: {_points(other.metrics['score'])}, "
+             + ("баллы равны." if abs(gap) < 1e-6 else f"разница {'+' if gap > 0 else '−'}{_points(abs(gap))}.")]
+    if cheaper:
+        lines.append(f"- Модель победителя дешевле: ${ours:.2f} против ${theirs_price:.2f} за 1 млн токенов"
+                     + (f", в {theirs_price / ours:.1f} раза." if ours else "."))
     diffs = []
     for name in WEIGHTS:
         a, b = winner.metrics[name], other.metrics[name]
         if a is not None and b is not None and abs(a - b) > 1e-9:
             diffs.append(f"{TITLES[name]} {'+' if a > b else '−'}{abs(a - b) * 100:.1f} п. п.")
     if diffs:
-        lines.append(f"- Победитель относительно второго места: {', '.join(diffs)}")
+        lines.append(f"- Победитель относительно неё: {', '.join(diffs)}")
     theirs = {g.key: g for g in other.data["grades"]}
     pairs = [(g, theirs[g.key]) for g in winner.data["grades"] if g.key in theirs]
     better = [a.id for a, b in pairs if a.answers > b.answers]
     worse = [a.id for a, b in pairs if a.answers < b.answers]
     if better or worse:
         lines.append(f"- Ответы лучше в вопросах: {', '.join(better) or 'нет'}; хуже: {', '.join(worse) or 'нет'}.")
-    if gap < 1e-6:
-        lines.append("- Баллы равны: выбор сделан по MRR@5, затем по скорости.")
+    if cheaper and gap < 1e-6:          # без цены победила бы другая или решал бы порядок
+        lines.append("- По качеству разница не доказана, поэтому решила цена.")
+    elif abs(gap) < 1e-6:
+        lines.append("- Выбор сделан по MRR@5, а если равен и он — по порядку топов этапов 1 и 2.")
     elif gap < one_question:
         lines.append(f"- ⚠ Отрыв меньше веса одного вопроса ({_points(one_question)}): преимущество не доказано.")
     return lines
@@ -246,12 +296,14 @@ def _row(r: ComboResult, place: str) -> list[str]:
     return [place, f"`{_cell(r.combo.label)}`", f"**{_points(m.get('score'))}**",
             "—" if m.get("answers") is None else f"{m['answers'] * 2:.2f} из 2",
             pct(m.get("sources")), pct(m.get("retrieval")), pct(m.get("status_accuracy")),
-            "—" if m.get("latency_p95") is None else f"{m['latency_p95']:.2f} с", allowed]
+            "—" if m.get("latency_p95") is None else f"{m['latency_p95']:.2f} с",
+            "—" if m.get("price") is None else f"${m['price']:.2f}", allowed]
 
 
 def summary(results: list[ComboResult], winner: ComboResult | None, ctx: StageContext) -> str:
     weights = _weights(ctx)
-    passed = sorted((r for r in results if r.passed), key=_rank_key, reverse=True)
+    # Победитель первым, даже если по баллам чуть впереди другая, но более дорогая комбинация
+    passed = sorted((r for r in results if r.passed), key=lambda r: (r is winner, _rank_key(r)), reverse=True)
     rejected = sorted((r for r in results if not r.passed), key=_rank_key, reverse=True)
     questions = max((len(r.data.get("grades", [])) for r in results), default=0)
     rows = [_row(r, f"🏆 {i}" if r is winner else str(i)) for i, r in enumerate(passed, 1)]
@@ -261,9 +313,12 @@ def summary(results: list[ComboResult], winner: ComboResult | None, ctx: StageCo
              f"Вопросов: {questions}, через `/ask` ({', '.join(d.name for d in ctx.datasets)}). "
              "Итог — баллы организаторов за контрольные вопросы, приведённые к 100; веса: "
              + ", ".join(f"{TITLES[n]} {w:g}" for n, w in weights.items()) + ".",
+             "Если отрыв меньше веса одного вопроса, побеждает комбинация с более дешёвой моделью."
+             if ctx.config.get("price_margin", 1) == 1 else
+             f"Комбинации с отрывом меньше {ctx.config['price_margin']:g} вопр. считаются равными, из них побеждает дешёвая.",
              "Не допускаются комбинации с нарушением контракта, техническими ошибками или ухудшением к baseline.",
              "", "### Сравнение комбинаций", "",
-             table(["место", "комбинация", "итог", "ответы", "источники", "поиск", "верный статус", "p95", "допуск"], rows)]
+             table(["место", "комбинация", "итог", "ответы", "источники", "поиск", "верный статус", "p95", "цена 1 млн", "допуск"], rows)]
     if rejected:
         lines += ["", "### Не допущены", ""]
         lines += [f"- `{r.combo.label}`: {'; '.join(r.problems) or 'причина не указана'}" for r in rejected]

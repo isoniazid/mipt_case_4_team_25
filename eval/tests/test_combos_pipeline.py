@@ -44,8 +44,8 @@ class Ctx:
         self.warnings.append(message)
 
 
-def combo(method="bm25", engine="default"):
-    return Combo(RetrievalCandidate(method), GenerationCandidate("m", engine))
+def combo(method="bm25", engine="default", model="m"):
+    return Combo(RetrievalCandidate(method), GenerationCandidate(model, engine))
 
 
 def measurement(records, regressions=(), mrr=1.0, p95=1.0, variant="llm=m", baseline=None):
@@ -169,13 +169,75 @@ def test_regression_excludes_even_the_best():
     assert "### Не допущены" in text and "error_rate > 0" in text
 
 
-def test_tie_is_broken_by_mrr_then_speed():
+def test_tie_is_broken_by_mrr_then_stage_order_not_speed():
     r = [record(ANSWER, answer="150000")]
     ctx = Ctx({"a": [measurement(r, mrr=0.5, p95=0.1)], "b": [measurement(r, p95=3)], "c": [measurement(r, p95=2)]})
     results = evaluate_all(ctx)
     winner = combos.pick_winner(results, ctx)
-    assert winner.combo.retrieval.method == "c"
-    assert "Баллы равны" in combos.summary(results, winner, ctx)
+    assert winner.combo.retrieval.method == "b"
+    assert "баллы равны" in combos.summary(results, winner, ctx)
+
+
+# ---------------------------------------------------------------- цена
+
+PRICES = {"dear": {"input": 4, "output": 16}, "cheap": {"input": 0.4, "output": 1.6}}
+
+
+def two_models(cheap_wrong, total=10, **config):
+    """Дорогая модель отвечает на всё, дешёвая ошибается в cheap_wrong вопросах из total."""
+    items = [{**ANSWER, "id": f"Q{i}"} for i in range(total)]
+    ctx = Ctx(config={"prices": PRICES, **config})
+    answers = {"dear": ["150000"] * total, "cheap": ["нет"] * cheap_wrong + ["150000"] * (total - cheap_wrong)}
+    ctx.measure = lambda c: [measurement([record(i, answer=a) for i, a in zip(items, answers[c.generation.model])])]
+    results = [combos.evaluate(combo(model=m), ctx) for m in ("dear", "cheap")]
+    winner = combos.pick_winner(results, ctx)
+    return winner.combo.generation.model, combos.summary(results, winner, ctx), ctx
+
+
+def test_cheaper_model_wins_when_quality_is_close():
+    model, text, _ = two_models(cheap_wrong=1)
+    assert model == "cheap"
+    assert "дешевле" in text and "в 10.0 раза" in text and "решила цена" in text
+    assert "| 🏆 1 | `bm25 + default · cheap`" in text
+
+
+def test_price_does_not_beat_proven_quality():
+    model, text, _ = two_models(cheap_wrong=3)
+    assert model == "dear"
+    assert "решила цена" not in text
+
+
+def test_summary_does_not_credit_price_when_winner_leads_anyway():
+    items = [{**ANSWER, "id": f"Q{i}"} for i in range(10)]
+    ctx = Ctx(config={"prices": PRICES})
+    ctx.measure = lambda c: [measurement([record(i, answer="нет" if c.generation.model == "dear" and i["id"] == "Q0" else "150000")
+                                          for i in items])]
+    results = [combos.evaluate(combo(model=m), ctx) for m in ("dear", "cheap")]
+    text = combos.summary(results, combos.pick_winner(results, ctx), ctx)
+    assert "дешевле" in text and "решила цена" not in text and "преимущество не доказано" in text
+
+
+def test_zero_margin_uses_price_only_on_equal_score():
+    assert two_models(cheap_wrong=1, price_margin=0)[0] == "dear"
+    assert two_models(cheap_wrong=0, price_margin=0)[0] == "cheap"
+
+
+def test_unknown_price_falls_back_to_quality_with_warning():
+    model, _, ctx = two_models(cheap_wrong=1, prices={"dear": PRICES["dear"]})
+    assert model == "dear"
+    assert "цена не учтена" in ctx.warnings[0]
+
+
+@pytest.mark.parametrize("config", [{"prices": {"m": {"input": 1}}}, {"prices": {"m": 5}}, {"prices": [1]}, {"price_margin": -1}])
+def test_bad_price_config_fails_the_stage(config):
+    ctx = Ctx({"bm25": [measurement([record(ANSWER, answer="150000")])]}, config)
+    with pytest.raises(StageFailure):
+        combos.pick_winner(evaluate_all(ctx), ctx)
+
+
+def test_default_model_price_is_taken_from_measurement():
+    ctx = Ctx({"bm25": [measurement([record(ANSWER)], variant="retriever=bm25,llm=cheap")]}, {"prices": PRICES})
+    assert combos.evaluate(combo(model=None), ctx).metrics["price"] == pytest.approx((10 * 0.4 + 1.6) / 11)
 
 
 def test_no_winner_when_nothing_passed():
