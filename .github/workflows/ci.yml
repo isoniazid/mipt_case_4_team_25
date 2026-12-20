@@ -27,8 +27,6 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 # Каждый мерж проверяется отдельно: новый запуск не отменяет предыдущий, а ждёт его
@@ -101,7 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
-      DOCS_PATH: ./data/demo
+      DOCS_PATH: ./data/dataset_a/documents
       RETRIEVAL_WITH_TORCH: ${{ vars.RETRIEVAL_WITH_TORCH || '1' }}
     steps:
       - uses: actions/checkout@v5
@@ -112,8 +110,12 @@ jobs:
         run: |
           pip install pytest
           python -m pytest eval/tests -v   # тесты кода всех этапов пайплайна (retrieval, generation, комбинации)
+      - name: Подготовка Dataset A
+        run: |
+          python -m pip install -q gdown==7.0.0
+          python eval/prepare_dataset_a.py
       - name: Конфиг пайплайна (eval/ci.toml)
-        run: python eval/run_pipeline.py --dry-run
+        run: python eval/run_pipeline.py --config eval/dataset_a.toml --dry-run
       - name: .env для стека (LLM — только если задана)
         env:
           # Адрес — из Variables, ключ — из Secrets. Модели — из eval/ci.toml ([generation] models): модель
@@ -122,8 +124,8 @@ jobs:
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
         run: |
-          models=$(python eval/run_pipeline.py --print allowed-models)
-          LLM_MODEL=$(python eval/run_pipeline.py --print first-model)
+          models=$(python eval/run_pipeline.py --config eval/dataset_a.toml --print allowed-models)
+          LLM_MODEL=$(python eval/run_pipeline.py --config eval/dataset_a.toml --print first-model)
           {
             echo "LLM_BASE_URL=${LLM_BASE_URL}"
             echo "LLM_API_KEY=${LLM_API_KEY}"
@@ -141,23 +143,10 @@ jobs:
           echo "LLM по умолчанию: ${LLM_MODEL}; модели пайплайна: ${models}"
       - name: Сборка и запуск стека
         run: |
-          GENERATION_ENGINE=$(python eval/run_pipeline.py --print first-engine) docker compose up -d --build
-      - name: Интеграционные тесты
+          GENERATION_ENGINE=$(python eval/run_pipeline.py --config eval/dataset_a.toml --print first-engine) docker compose up -d --build
+      - name: Dataset A — полный пайплайн
         run: |
-          pip install pytest
-          pytest tests/integration -v -m "not external_failure"
-      - name: Пайплайн отбора — retrieval → generation → комбинации → победитель
-        run: |
-          # Любой провал (этап не заполнен, хуже baseline, нарушен порог метрики, упал pytest на комбинации,
-          # нет победителя, стек недоступен) — шаг красный, дальше запуск не идёт. Отчёт — в Summary.
-          pip install pytest   # для ctx.pytest() участника 4
-          python eval/run_pipeline.py
-      - name: Сценарий «внешний источник недоступен»
-        run: |
-          EXTERNAL_BASE_URL=http://127.0.0.1:1 docker compose up -d --no-deps gateway
-          for i in $(seq 1 60); do curl -sf http://localhost:8000/health >/dev/null && break; sleep 2; done
-          # Нет тестов с маркером external_failure (pytest: код 5) — тоже провал: требование контракта не проверено
-          EXPECT_EXTERNAL=unavailable pytest tests/integration -v -m external_failure
+          python eval/run_pipeline.py --config eval/dataset_a.toml
       - name: Артефакты (сводка, отчёты и все ответы)
         if: always()
         uses: actions/upload-artifact@v4

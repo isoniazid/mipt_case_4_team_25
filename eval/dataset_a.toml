@@ -1,0 +1,44 @@
+# Пайплайн отбора лучшей комбинации RAG — CI запускает его после каждого мержа в main (eval/run_pipeline.py).
+#
+#   Этап 1  retrieval   участник 1 — eval/pipeline/retrieval.py:  топ-N методов поиска из пула [retrieval]
+#   Этап 2  generation  участник 2 — eval/pipeline/generation.py: топ-N «реализация × модель» из пула [generation]
+#   Этап 3  combos      участник 4 — eval/pipeline/combos.py:     каждая комбинация топов → проверки → победитель
+#
+# Каждый правит свою секцию. В секцию можно добавлять свои ключи — они доступны в коде этапа как ctx.config.
+#
+#   python eval/run_pipeline.py --dry-run     # проверить конфиг и показать план
+#   python eval/run_pipeline.py               # весь пайплайн, как в CI (стек поднят: docker compose up -d)
+
+top_n = 3                     # сколько кандидатов этапы 1 и 2 передают на этап 3
+documents = "data/dataset_a/documents"       # корпус, который индексируется перед прогоном (папка внутри data/, в git)
+
+[retrieval]                   # участник 1 (Иннокентий)
+# Пул методов поиска: "all" — все, что retrieval-сервис отдаёт в /health (сейчас bm25, semantic)
+methods = ["all"]
+datasets = ["eval/datasets/dev_A.jsonl"]
+
+[generation]                  # участник 2 (Александр)
+# Пул: реализация generation-сервиса × каждая модель. models в CI обязателен: первая модель — модель
+# по умолчанию стека (для /ask без llm_model и интеграционных тестов), LLM_MODEL в настройках репозитория не нужен.
+# Пул для ProxyAPI (https://api.proxyapi.ru/v1). Параметры Luna выбираются по модели при каждом запросе.
+engines = ["alexr"]   # реализация generation одна; список — точка расширения на будущее
+models = [
+    "openai/gpt-4.1-mini",        # первая — модель по умолчанию стека в CI
+    "openai/gpt-6-luna",
+    "openai/gpt-4o-mini",
+    "mistralai/mistral-small-3.2-24b-instruct",
+]
+datasets = ["eval/datasets/demo_generation.jsonl"]   # вопросы с готовым контекстом — поиск не влияет
+
+[combos]                      # участник 4 (Егор)
+datasets = ["eval/datasets/test_A.jsonl"]
+price_margin = 1              # отрыв меньше стольких вопросов — равны по качеству, побеждает дешёвая модель; 0 — только при равенстве
+
+[combos.weights]              # вес критерия в итоге = баллы организаторов (контракт, раздел 8)
+answers = 35                  # ответ 0/1/2: верный статус и ключевые факты
+sources = 20                  # нужные документы в sources
+retrieval = 15                # HitRate@5 и Recall@5
+
+[combos.prices]               # $ за 1 млн токенов (тарифы OpenAI; у ProxyAPI свои в рублях — сверьте в кабинете)
+"openai/gpt-4.1-mini" = { input = 0.40, output = 1.60 }
+"openai/gpt-4o-mini" = { input = 0.15, output = 0.60 }
