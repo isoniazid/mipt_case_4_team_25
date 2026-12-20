@@ -185,7 +185,11 @@ class Stack:
 
     def index(self, documents: Path | str | None = None) -> dict:
         path = _container_path(Path(documents) if documents else self.documents)
-        self.wait("retrieval", 400)
+        rv.wait_for(
+            "retrieval", self.urls["retrieval"], 400,
+            lambda h: h.get("status") == "ok"
+            and not h.get("indexing_in_progress")
+        )
         code, res, sec = rv.call(self.urls["retrieval"], "POST", "/index", {"data_dir": path}, timeout=330)
         if code != 200 or not isinstance(res, dict) or res.get("status") != "ok":
             raise StageFailure(f"POST /index {path}: HTTP {code} {res}")

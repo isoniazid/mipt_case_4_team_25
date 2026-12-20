@@ -280,11 +280,12 @@ def main() -> int:
     report = ["# Отбор лучшей комбинации RAG\n"]
     failed = False
     try:
-        stack.wait("e2e", 400)
+        stack.wait("generation", 400)
         stack.engine = stack.health("generation").get("engine")
         start_engine = stack.engine
         if "retrieval" in stages or "combos" in stages:
             stack.index()
+        stack.wait("e2e", 400)
     except StageFailure as e:
         print(f"Стек не готов: {e}", file=sys.stderr)
         return 2
