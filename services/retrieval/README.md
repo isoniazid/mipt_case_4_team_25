@@ -177,3 +177,91 @@ python eval/run_eval.py --stage retrieval --dataset путь\к\dev_questions_A_
 `eval/baselines/retrieval/*.json` в тот же PR: новая планка станет обязательной для CI.
 Формат твоей dev-выборки (`expected_doc_ids`, `expected_evidence`) eval понимает как есть.
 Подробности — в [`eval/README.md`](../../eval/README.md).
+
+## Запуск с OpenSearch
+
+Запуск всего стека из корня репозитория:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.opensearch.yml --profile opensearch up -d --build
+```
+
+Запуск только Retrieval и OpenSearch:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.opensearch.yml --profile opensearch up -d --build retrieval
+```
+
+Остановка с сохранением индексов:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.opensearch.yml --profile opensearch down
+```
+
+Не используйте down -v, если необходимо сохранить индексы.
+
+| Переменная | Значение по умолчанию |
+|---|---|
+| RETRIEVAL_ENGINE | team |
+| OPENSEARCH_URL | http://opensearch:9200 (Docker) |
+| OPENSEARCH_INDEX_PREFIX | rag-retrieval |
+
+Дополнительная конфигурация автоматически выбирает движок
+opensearch и ожидает готовности OpenSearch.
+
+Индексы хранятся в Docker volume rag-opensearch-data.
+
+Тестовая конфигурация: один узел, JVM heap 2 ГБ,
+mmap и встроенная защита отключены.
+Порт OpenSearch наружу не опубликован.
+
+Результаты экспериментов:
+[Отчёт OpenSearch](../../retrieval/integration_eval/opensearch/README.md).
+
+## Гибридный поиск
+
+При использовании TeamEngine или OpenSearchEngine
+доступны следующие методы:
+
+| Метод API | Описание |
+| --- | --- |
+| bm25 | Лексический поиск |
+| semantic | Семантический поиск E5 |
+| rrf | Объединение обратных рангов |
+| weighted_fusion | Взвешенное объединение оценок |
+
+Гибридные методы доступны при наличии BM25 и E5
+с совместимыми параметрами чанкинга.
+
+Метод по умолчанию остаётся bm25 при отсутствии
+переопределения через RETRIEVAL_DEFAULT_METHOD.
+
+Список доступных методов возвращается GET /health.
+
+Для выбора гибридного метода передайте его название
+в поле method запроса POST /search.
+
+Пример запроса:
+
+    {
+      "question": "Как оформить отпуск?",
+      "top_k": 5,
+      "method": "rrf"
+    }
+
+Параметры гибридного поиска задаются в
+`configs/hybrid_config.yaml`.
+
+| Параметр | Значение |
+| --- | ---: |
+| Число кандидатов каждого исходного метода | 200 |
+| Глубина RRF | 100 |
+| Константа k для RRF | 10 |
+| Глубина Weighted Fusion | 125 |
+| Вес BM25 для Weighted Fusion | 0.6 |
+
+Гибридные методы возвращают полные тексты исходных
+чанков и не требуют отдельного индекса.
+
+Подробные результаты экспериментов:
+[Гибридный поиск BM25 + E5](../../retrieval/integration_eval/hybrid/README.md).

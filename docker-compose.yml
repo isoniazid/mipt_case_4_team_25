@@ -58,6 +58,9 @@ services:
       DATA_DIR: /data/documents
       INDEX_DIR: /data/index
       MODELS_DIR: /models
+      RETRIEVAL_ENGINE: ${RETRIEVAL_ENGINE:-team}
+      OPENSEARCH_URL: ${OPENSEARCH_URL:-http://opensearch:9200}
+      OPENSEARCH_INDEX_PREFIX: ${OPENSEARCH_INDEX_PREFIX:-rag-retrieval}
       SEMANTIC_ENABLED: ${SEMANTIC_ENABLED:-true}
       RETRIEVAL_DEFAULT_METHOD: ${RETRIEVAL_DEFAULT_METHOD:-}
     ports:
@@ -80,12 +83,13 @@ services:
       - path: .env
         required: false
     environment:
-      GENERATION_ENGINE: ${GENERATION_ENGINE:-default}   # default — код команды (app.main), alexr — защищённый сервис AlexR (app.alexr)
+      GENERATION_ENGINE: ${GENERATION_ENGINE:-alexr}   # реализация generation одна — alexr (сервис AlexR: app.alexr)
       LLM_BASE_URL: ${LLM_BASE_URL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_TIMEOUT_SEC: ${LLM_TIMEOUT_SEC:-45}
-      # Только для GENERATION_ENGINE=alexr: какие модели можно запрашивать (кроме LLM_MODEL) и лимит частоты
+      LLM_SEED: ${LLM_SEED:-42}             # повторяемость ответов LLM; off — не передавать seed
+      # Какие модели можно запрашивать (кроме LLM_MODEL) и лимит частоты
       LLM_ALLOWED_MODELS: ${LLM_ALLOWED_MODELS:-}
       LLM_REQUESTS_PER_MINUTE: ${LLM_REQUESTS_PER_MINUTE:-30}
     ports:
@@ -116,7 +120,32 @@ services:
         ollama pull ${OLLAMA_LLM_MODEL:-qwen2.5:3b}
     restart: "no"
 
+
+  # OpenSearch для хранения поисковых индексов.
+  opensearch:
+    image: opensearchproject/opensearch:2.19.0
+    profiles: ["opensearch"]
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      cluster.name: rag-retrieval
+      node.name: retrieval-node
+      node.store.allow_mmap: "false"
+      DISABLE_INSTALL_DEMO_CONFIG: "true"
+      DISABLE_SECURITY_PLUGIN: "true"
+      OPENSEARCH_JAVA_OPTS: "-Xms2g -Xmx2g"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+
 volumes:
+  opensearch-data:
+    name: rag-opensearch-data
   retrieval-index:
     name: rag-retrieval-index
   ollama-models:

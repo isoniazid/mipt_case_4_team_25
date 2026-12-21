@@ -52,6 +52,26 @@ CI после мержа в `main` запускает `python eval/run_pipeline.
 Пулы кандидатов и наборы вопросов — в своей секции [ci.toml](ci.toml) (`[retrieval]`, `[generation]`, `[combos]`);
 туда же можно добавлять свои ключи — в коде они в `ctx.config`. `top_n` — сколько кандидатов идёт на этап 3.
 
+### Как выбирается победитель (этап 3)
+
+Комбинации сравниваются по баллам организаторов за контрольные вопросы (контракт, раздел 8), итог приводится к 100:
+
+| Критерий | Вес | Как считается |
+|---|---|---|
+| ответы | 35 | 0/1/2 за вопрос: верный статус и ключевые факты `answer_must_contain`; без них — сходство с `reference_answer` |
+| источники | 20 | доля нужных документов в `sources` |
+| поиск | 15 | среднее HitRate@5 и Recall@5 по `retrieved` |
+
+Комбинация с нарушением контракта, технической ошибкой или ухудшением к baseline победить не может. Сначала
+качество, потом цена: если отрыв меньше веса одного вопроса (`price_margin`), из близких комбинаций побеждает та, у
+которой дешевле модель (`[combos.prices]`). Скорость не учитывается. Балл ставится по разметке, без LLM-судьи: дополнительных платных запросов нет. На двух
+прогонах Dataset A он дал 1,40 и 0,43 против 1,30 и 0,47 у судьи. Это автоматическое приближение: факты, записанные
+другими словами, оно может не засчитать.
+
+Саммари показывает таблицу комбинаций, чем победитель отличается от ближайшей, кто не допущен и слабые места победителя.
+Если отрыв меньше веса одного вопроса, там написано, что преимущество не доказано. Веса — `[combos.weights]` в
+[ci.toml](ci.toml), тесты этапа — `python -m pytest eval/tests`.
+
 ### Что умеет `ctx` (каркас `pipeline/kit.py`, его не правим)
 
 | Метод | Что делает |
@@ -81,7 +101,7 @@ python eval/run_pipeline.py --examples              # незаполненные
 
 Отчёт — `eval/results/pipeline-report.md`, данные (топы, метрики комбинаций, победитель) — `eval/results/pipeline.json`.
 Новый вариант без baseline помечается `🆕` и сам по себе ничего не валит; чтобы он начал проверяться —
-`--update-baseline` с той же `LLM_MODEL`, что в CI, и коммит `eval/baselines/`.
+`--update-baseline` с теми же моделями, что в `eval/ci.toml`, и коммит `eval/baselines/`.
 
 ## Запуск
 
@@ -182,12 +202,8 @@ run_eval отвечает на вопрос «не стало ли хуже» (�
 метрики, лучшее значение в столбце выделено жирным. Её же CI кладёт в Summary запуска.
 
 ```powershell
-# одна реализация generation, все методы поиска
-python eval/run_eval.py --retriever all --out-json eval-results.json
-# вторая реализация generation (AlexR) — перезапустить контейнер и прогнать generation и e2e ещё раз
-$env:GENERATION_ENGINE="alexr"; docker compose up -d --no-deps generation
-python eval/run_eval.py --stage generation,e2e --retriever all --out-json eval-results-alexr.json
-python eval/compare.py eval-results.json eval-results-alexr.json --out comparison.md
+python eval/run_eval.py --retriever all --llm-model openai/gpt-4.1-mini,openai/gpt-4o-mini --out-json eval-results.json
+python eval/compare.py eval-results.json --out comparison.md
 ```
 
 ## Где писать свои метрики

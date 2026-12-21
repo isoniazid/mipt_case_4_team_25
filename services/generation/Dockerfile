@@ -12,7 +12,12 @@ COPY requirements.txt .
 RUN pip install -r requirements.txt
 
 COPY app ./app
-COPY prompts ./prompts
+
+# Cache tokenizer data during the build so the standard profiles work offline.
+ENV HF_HOME=/opt/tokenizers/hf TIKTOKEN_CACHE_DIR=/opt/tokenizers/openai
+RUN python -c "from app.alexr.tokens import token_counter; [token_counter(m) for m in ('gpt-4', 'gpt-4o', 'qwen3:4b', 'qwen2.5:3b')]" \
+    && chmod -R a+rX /opt/tokenizers
+ENV HF_HUB_OFFLINE=1
 
 RUN useradd --uid 1656 --create-home svc
 USER svc

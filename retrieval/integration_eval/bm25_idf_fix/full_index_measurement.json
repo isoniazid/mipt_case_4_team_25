@@ -1,0 +1,11 @@
+{
+  "client_elapsed_sec": 468.057979529,
+  "result": {
+    "status": "ok",
+    "documents_indexed": 88,
+    "chunks_indexed": 1064,
+    "elapsed_sec": 468.041,
+    "issues": [],
+    "error_message": null
+  }
+}

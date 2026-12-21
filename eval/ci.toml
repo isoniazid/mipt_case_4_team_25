@@ -18,12 +18,13 @@ methods = ["all"]
 datasets = ["eval/datasets/demo.jsonl", "eval/datasets/demo_hard.jsonl"]
 
 [generation]                  # участник 2 (Александр)
-# Пул: каждая реализация generation-сервиса × каждая модель. Пустой models — только LLM_MODEL из настроек.
+# Пул: реализация generation-сервиса × каждая модель. models в CI обязателен: первая модель — модель
+# по умолчанию стека (для /ask без llm_model и интеграционных тестов), LLM_MODEL в настройках репозитория не нужен.
 # Пул для ProxyAPI (https://api.proxyapi.ru/v1). Параметры Luna выбираются по модели при каждом запросе.
-engines = ["default", "alexr"]
+engines = ["alexr"]   # реализация generation одна; список — точка расширения на будущее
 models = [
+    "openai/gpt-4.1-mini",        # первая — модель по умолчанию стека в CI
     "openai/gpt-6-luna",
-    "openai/gpt-4.1-mini",
     "openai/gpt-4o-mini",
     "mistralai/mistral-small-3.2-24b-instruct",
 ]
@@ -31,3 +32,13 @@ datasets = ["eval/datasets/demo_generation.jsonl"]   # вопросы с гот�
 
 [combos]                      # участник 4 (Егор)
 datasets = ["eval/datasets/demo.jsonl", "eval/datasets/demo_hard.jsonl"]
+price_margin = 1              # отрыв меньше стольких вопросов — равны по качеству, побеждает дешёвая модель; 0 — только при равенстве
+
+[combos.weights]              # вес критерия в итоге = баллы организаторов (контракт, раздел 8)
+answers = 35                  # ответ 0/1/2: верный статус и ключевые факты
+sources = 20                  # нужные документы в sources
+retrieval = 15                # HitRate@5 и Recall@5
+
+[combos.prices]               # $ за 1 млн токенов (тарифы OpenAI; у ProxyAPI свои в рублях — сверьте в кабинете)
+"openai/gpt-4.1-mini" = { input = 0.40, output = 1.60 }
+"openai/gpt-4o-mini" = { input = 0.15, output = 0.60 }

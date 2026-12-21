@@ -16,12 +16,16 @@ HttpClient = httpx.AsyncClient
 BODY = {"question": "Сколько дней отпуска?", "fragments": FRAGMENTS}
 
 
-def test_http_schema_matches_team_service():
-    from app.main import app as team_app
+def test_http_schema_matches_contract():
+    """HTTP-схема — общий контракт (app/schemas.py, contracts/generation.md): /health и /generate."""
+    from app.asgi import app as container_app
+    from app.schemas import GenerateRequest, GenerateResponse, HealthResponse
 
-    ours, theirs = main.app.openapi(), team_app.openapi()
-    assert ours["paths"] == theirs["paths"]
-    assert ours["components"]["schemas"] == theirs["components"]["schemas"]
+    schema = main.app.openapi()
+    assert container_app is main.app
+    assert set(schema["paths"]) == {"/health", "/generate"}
+    for model in (GenerateRequest, GenerateResponse, HealthResponse):
+        assert model.__name__ in schema["components"]["schemas"]
 
 
 def provider_reply():

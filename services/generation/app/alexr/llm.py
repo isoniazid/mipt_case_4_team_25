@@ -6,10 +6,18 @@ from collections import deque
 
 import httpx
 
-from ..llm import completion_options
 from .admission import setting
+from .tokens import token_counter
 
 log = logging.getLogger("generation.llm")
+
+
+def completion_options(base_url: str, model: str | None, max_tokens: int,
+                       token_limit_field: str = "max_tokens", reasoning_effort: str = "") -> dict:
+    if model in {"openai/gpt-6-luna", "gpt-6-luna"} and httpx.URL(base_url).host == "api.proxyapi.ru":
+        token_limit_field = "max_completion_tokens"
+        reasoning_effort = reasoning_effort or "none"
+    return {token_limit_field: max_tokens, **({"reasoning_effort": reasoning_effort} if reasoning_effort else {})}
 
 
 class LlmError(Exception):
@@ -82,6 +90,9 @@ class LlmClient:
         self.model = (os.environ.get("LLM_MODEL") or "").strip() or None
         self.timeout = min(setting("LLM_TIMEOUT_SEC", 25.0, 0.001), 49)
         self.temperature = setting("LLM_TEMPERATURE", 0.0, 0)
+        # seed — повторяемость ответов (у OpenAI «по возможности»); пусто/off — не передавать
+        seed = (os.environ.get("LLM_SEED") or "42").strip().lower()
+        self.seed = None if seed in {"off", "none", "false"} else setting("LLM_SEED", 42, 0)
         self.max_tokens = setting("LLM_MAX_TOKENS", 512)
         self.token_limit_field = (os.environ.get("LLM_TOKEN_LIMIT_FIELD") or "max_tokens").strip()
         self.context_tokens = setting("LLM_CONTEXT_TOKENS", 8192)
@@ -95,12 +106,28 @@ class LlmClient:
                 or self.token_limit_field not in {"max_tokens", "max_completion_tokens"}
                 or self.context_tokens <= self.max_tokens + 256):
             raise ValueError("Некорректные параметры генерации.")
+        tokenizer = (os.environ.get("LLM_TOKENIZER") or "").strip()
+        self.counters = {m: token_counter(m, tokenizer if m == self.model else "")
+                         for m in self.models if m and self.configured}
 
     @property
     def configured(self) -> bool:
         return bool(self.base_url and self.model)
 
-    async def chat(self, system: str, user: str, model: str | None, schema: dict, deadline: float) -> str:
+    def request_body(self, model: str, system: str, schema: dict) -> dict:
+        if model not in self.models:
+            raise LlmError("Модель не разрешена для Generation.", "model_policy")
+        body = {"model": model, "temperature": self.temperature,
+                **({"seed": self.seed} if self.seed is not None else {}),
+                **completion_options(self.base_url, model, self.max_tokens,
+                                     self.token_limit_field, self.reasoning_effort),
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": ""}]}
+        if self.response_format == "json_schema":
+            body["response_format"] = {"type": "json_schema",
+                                       "json_schema": {"name": "grounded_answer", "strict": True, "schema": schema}}
+        return body
+
+    async def chat(self, body: dict, deadline: float) -> str:
         clock = asyncio.get_running_loop().time
         ticket = None
         failed = None
@@ -109,16 +136,6 @@ class LlmClient:
             if (not self.configured or url.scheme not in {"http", "https"} or not url.host
                     or url.userinfo or url.query or url.fragment):
                 raise LlmError("Проверьте LLM_BASE_URL и LLM_MODEL.", "configuration")
-            model = model or self.model
-            if model not in self.models:
-                raise LlmError("Модель не разрешена для Generation.", "model_policy")
-            body = {"model": model, "temperature": self.temperature,
-                    **completion_options(self.base_url, model, self.max_tokens,
-                                         self.token_limit_field, self.reasoning_effort),
-                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
-            if self.response_format == "json_schema":
-                body["response_format"] = {"type": "json_schema",
-                                           "json_schema": {"name": "grounded_answer", "strict": True, "schema": schema}}
             headers = {"Accept-Encoding": "identity"}
             if self.api_key:
                 headers["Authorization"] = f"Bearer {self.api_key}"

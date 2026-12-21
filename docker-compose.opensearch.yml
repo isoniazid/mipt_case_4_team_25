@@ -1,0 +1,7 @@
+services:
+  retrieval:
+    environment:
+      RETRIEVAL_ENGINE: opensearch
+    depends_on:
+      opensearch:
+        condition: service_healthy

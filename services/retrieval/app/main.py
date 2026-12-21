@@ -79,7 +79,11 @@ def _do_reindex(data_dir: Path) -> IndexResponse:
 
 def _startup_index() -> None:
     try:
-        loaded = state.engine.load(INDEX_DIR) if INDEX_DIR.exists() else None
+        loaded = (
+            state.engine.load(INDEX_DIR)
+            if INDEX_DIR.exists() or state.engine.name == "opensearch"
+            else None
+        )
         if loaded is not None:
             state.stats = loaded
             log.info("Загружен сохранённый индекс: документов %d", loaded.documents_indexed)

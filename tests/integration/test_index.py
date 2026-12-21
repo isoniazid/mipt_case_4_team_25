@@ -54,7 +54,6 @@ def test_index_other_folder_switches_corpus(api, temp_corpus):
     found = set(local_doc_ids(r.json["retrieved"]))
     assert found, r.json
     assert found <= {"ITEST-ONLY-001", "ITEST-SUB-002"}, f"в retrieved документы не из нового корпуса: {found}"
-    # Падает, пока BM25 retrieval даёт нулевой/отрицательный IDF на маленьком корпусе (rank_bm25.BM25Okapi)
     assert local_doc_ids(r.json["retrieved"])[0] == "ITEST-ONLY-001", r.json["retrieved"][:3]
 
 
