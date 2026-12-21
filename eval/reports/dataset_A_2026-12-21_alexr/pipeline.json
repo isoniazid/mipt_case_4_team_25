@@ -1,0 +1,279 @@
+{
+  "top": {
+    "retrieval": [
+      {
+        "method": "weighted_fusion",
+        "note": "Место 1 по результатам оценки Retrieval"
+      },
+      {
+        "method": "bm25",
+        "note": "Место 2 по результатам оценки Retrieval"
+      },
+      {
+        "method": "rrf",
+        "note": "Место 3 по результатам оценки Retrieval"
+      }
+    ],
+    "generation": [
+      {
+        "model": "qwen/qwen3-235b-a22b-2507",
+        "engine": "alexr",
+        "note": ""
+      },
+      {
+        "model": "mistralai/mistral-small-3.2-24b-instruct",
+        "engine": "alexr",
+        "note": ""
+      },
+      {
+        "model": "meta-llama/llama-3.3-70b-instruct",
+        "engine": "alexr",
+        "note": ""
+      }
+    ]
+  },
+  "combos": [
+    {
+      "combo": {
+        "retrieval": {
+          "method": "weighted_fusion",
+          "note": "Место 1 по результатам оценки Retrieval"
+        },
+        "generation": {
+          "model": "qwen/qwen3-235b-a22b-2507",
+          "engine": "alexr",
+          "note": ""
+        }
+      },
+      "label": "weighted_fusion + alexr · qwen/qwen3-235b-a22b-2507",
+      "passed": true,
+      "metrics": {
+        "answers": 0.5666666666666667,
+        "sources": 0.72,
+        "retrieval": 0.99,
+        "score": 70.11904761904762,
+        "status_accuracy": 0.7666666666666667,
+        "mrr@5": 0.92,
+        "latency_p95": 21.280688499999997
+      },
+      "problems": []
+    },
+    {
+      "combo": {
+        "retrieval": {
+          "method": "bm25",
+          "note": "Место 2 по результатам оценки Retrieval"
+        },
+        "generation": {
+          "model": "qwen/qwen3-235b-a22b-2507",
+          "engine": "alexr",
+          "note": ""
+        }
+      },
+      "label": "bm25 + alexr · qwen/qwen3-235b-a22b-2507",
+      "passed": false,
+      "metrics": {
+        "answers": 0.6,
+        "sources": 0.72,
+        "retrieval": 0.95,
+        "score": 70.92857142857143,
+        "status_accuracy": 0.8333333333333334,
+        "mrr@5": 0.8933333333333333,
+        "latency_p95": 17.326286400000072
+      },
+      "problems": [
+        "test_A.jsonl: error_rate > 0 (3.3%, baseline —)"
+      ]
+    },
+    {
+      "combo": {
+        "retrieval": {
+          "method": "rrf",
+          "note": "Место 3 по результатам оценки Retrieval"
+        },
+        "generation": {
+          "model": "qwen/qwen3-235b-a22b-2507",
+          "engine": "alexr",
+          "note": ""
+        }
+      },
+      "label": "rrf + alexr · qwen/qwen3-235b-a22b-2507",
+      "passed": true,
+      "metrics": {
+        "answers": 0.5,
+        "sources": 0.7066666666666667,
+        "retrieval": 1.0,
+        "score": 66.61904761904762,
+        "status_accuracy": 0.7666666666666667,
+        "mrr@5": 0.9333333333333332,
+        "latency_p95": 28.181250900000123
+      },
+      "problems": []
+    },
+    {
+      "combo": {
+        "retrieval": {
+          "method": "weighted_fusion",
+          "note": "Место 1 по результатам оценки Retrieval"
+        },
+        "generation": {
+          "model": "mistralai/mistral-small-3.2-24b-instruct",
+          "engine": "alexr",
+          "note": ""
+        }
+      },
+      "label": "weighted_fusion + alexr · mistralai/mistral-small-3.2-24b-instruct",
+      "passed": false,
+      "metrics": {
+        "answers": 0.4666666666666667,
+        "sources": 0.6,
+        "retrieval": 0.96,
+        "score": 61.047619047619044,
+        "status_accuracy": 0.6666666666666666,
+        "mrr@5": 0.92,
+        "latency_p95": 19.443471900000077
+      },
+      "problems": [
+        "test_A.jsonl: error_rate > 0 (3.3%, baseline —)"
+      ]
+    },
+    {
+      "combo": {
+        "retrieval": {
+          "method": "bm25",
+          "note": "Место 2 по результатам оценки Retrieval"
+        },
+        "generation": {
+          "model": "mistralai/mistral-small-3.2-24b-instruct",
+          "engine": "alexr",
+          "note": ""
+        }
+      },
+      "label": "bm25 + alexr · mistralai/mistral-small-3.2-24b-instruct",
+      "passed": true,
+      "metrics": {
+        "answers": 0.5166666666666667,
+        "sources": 0.6533333333333333,
+        "retrieval": 0.99,
+        "score": 65.71428571428571,
+        "status_accuracy": 0.7666666666666667,
+        "mrr@5": 0.8933333333333333,
+        "latency_p95": 20.250963499999898
+      },
+      "problems": []
+    },
+    {
+      "combo": {
+        "retrieval": {
+          "method": "rrf",
+          "note": "Место 3 по результатам оценки Retrieval"
+        },
+        "generation": {
+          "model": "mistralai/mistral-small-3.2-24b-instruct",
+          "engine": "alexr",
+          "note": ""
+        }
+      },
+      "label": "rrf + alexr · mistralai/mistral-small-3.2-24b-instruct",
+      "passed": true,
+      "metrics": {
+        "answers": 0.6,
+        "sources": 0.7,
+        "retrieval": 1.0,
+        "score": 71.42857142857143,
+        "status_accuracy": 0.7666666666666667,
+        "mrr@5": 0.9333333333333332,
+        "latency_p95": 31.96827970000004
+      },
+      "problems": []
+    },
+    {
+      "combo": {
+        "retrieval": {
+          "method": "weighted_fusion",
+          "note": "Место 1 по результатам оценки Retrieval"
+        },
+        "generation": {
+          "model": "meta-llama/llama-3.3-70b-instruct",
+          "engine": "alexr",
+          "note": ""
+        }
+      },
+      "label": "weighted_fusion + alexr · meta-llama/llama-3.3-70b-instruct",
+      "passed": true,
+      "metrics": {
+        "answers": 0.36666666666666664,
+        "sources": 0.5466666666666666,
+        "retrieval": 0.99,
+        "score": 55.166666666666664,
+        "status_accuracy": 0.5666666666666667,
+        "mrr@5": 0.92,
+        "latency_p95": 36.89201060000005
+      },
+      "problems": []
+    },
+    {
+      "combo": {
+        "retrieval": {
+          "method": "bm25",
+          "note": "Место 2 по результатам оценки Retrieval"
+        },
+        "generation": {
+          "model": "meta-llama/llama-3.3-70b-instruct",
+          "engine": "alexr",
+          "note": ""
+        }
+      },
+      "label": "bm25 + alexr · meta-llama/llama-3.3-70b-instruct",
+      "passed": true,
+      "metrics": {
+        "answers": 0.4,
+        "sources": 0.5866666666666667,
+        "retrieval": 0.99,
+        "score": 57.97619047619048,
+        "status_accuracy": 0.6333333333333333,
+        "mrr@5": 0.8933333333333333,
+        "latency_p95": 37.4771182999998
+      },
+      "problems": []
+    },
+    {
+      "combo": {
+        "retrieval": {
+          "method": "rrf",
+          "note": "Место 3 по результатам оценки Retrieval"
+        },
+        "generation": {
+          "model": "meta-llama/llama-3.3-70b-instruct",
+          "engine": "alexr",
+          "note": ""
+        }
+      },
+      "label": "rrf + alexr · meta-llama/llama-3.3-70b-instruct",
+      "passed": true,
+      "metrics": {
+        "answers": 0.38333333333333336,
+        "sources": 0.5866666666666667,
+        "retrieval": 1.0,
+        "score": 57.35714285714286,
+        "status_accuracy": 0.5666666666666667,
+        "mrr@5": 0.9333333333333332,
+        "latency_p95": 29.747083299999986
+      },
+      "problems": []
+    }
+  ],
+  "winner": {
+    "retrieval": {
+      "method": "rrf",
+      "note": "Место 3 по результатам оценки Retrieval"
+    },
+    "generation": {
+      "model": "mistralai/mistral-small-3.2-24b-instruct",
+      "engine": "alexr",
+      "note": ""
+    }
+  },
+  "failed": false,
+  "problems": []
+}
