@@ -7,6 +7,11 @@ from pathlib import Path
 from opensearchpy import OpenSearch, helpers
 
 from .engine import RetrievalEngine, IndexStats, Issue, Hit
+from .hybrid_retriever import (
+    HYBRID_METHODS,
+    load_hybrid_config,
+    hybrid_search
+)
 from .team_engine import CONFIGS, corpus_fingerprint
 from .bm25_retriever import BM25Retriever, load_documents, chunks
 
@@ -46,6 +51,16 @@ class OpenSearchEngine(RetrievalEngine):
             )
             self.methods.append("semantic")
 
+        self.hybrid_config = load_hybrid_config(
+            CONFIGS / "hybrid_config.yaml"
+        )
+
+        self.hybrid_enabled = (
+            self.semantic is not None
+            and self.bm25.size == self.semantic.size
+            and self.bm25.overlap == self.semantic.overlap
+        )
+
         default = os.environ.get("RETRIEVAL_DEFAULT_METHOD")
 
         if default in self.methods:
@@ -54,6 +69,28 @@ class OpenSearchEngine(RetrievalEngine):
             ] + [m for m in self.methods if m != default]
 
         self.configured_methods = list(self.methods)
+        self._refresh_methods(self.configured_methods)
+
+    def _refresh_methods(self, available):
+        # Гибридные методы доступны только при наличии обоих индексов.
+        self.methods = [
+            m for m in self.configured_methods
+            if m in available
+        ]
+
+        if (
+            self.hybrid_enabled
+            and "bm25" in self.methods
+            and "semantic" in self.methods
+        ):
+            self.methods.extend(HYBRID_METHODS)
+
+        default = os.environ.get("RETRIEVAL_DEFAULT_METHOD")
+
+        if default in self.methods:
+            self.methods = [
+                default
+            ] + [m for m in self.methods if m != default]
 
     def _alias(self, method):
         return f"{self.prefix}-{method}"
@@ -280,9 +317,7 @@ class OpenSearchEngine(RetrievalEngine):
                     self.client.indices.delete(index=name)
             raise
 
-        self.methods = [
-            m for m in self.configured_methods if m in created
-        ]
+        self._refresh_methods(created)
 
         # Удаляем предыдущие поколения индексов.
         for index in old_indices:
@@ -299,9 +334,55 @@ class OpenSearchEngine(RetrievalEngine):
             len(docs), len(bm25_records), issues
         )
 
+    def _load_parents(self, chunk_ids):
+        # Получаем только запрошенные исходные фрагменты.
+        if not chunk_ids:
+            return {}
+
+        response = self.client.search(
+            index=self._alias("bm25"),
+            body={
+                "size": len(chunk_ids),
+                "_source": ["chunk_id", "doc_id", "text"],
+                "query": {
+                    "terms": {"chunk_id": chunk_ids}
+                }
+            }
+        )
+
+        parents = {}
+
+        for row in response["hits"]["hits"]:
+            item = row["_source"]
+            cid = item["chunk_id"]
+
+            if cid in parents:
+                raise RuntimeError(
+                    f"Повторяющийся chunk_id: {cid}"
+                )
+
+            parents[cid] = Hit(
+                chunk_id=cid,
+                doc_id=item["doc_id"],
+                text=item["text"],
+                score=0.0
+            )
+
+        return parents
+
     def search(self, question, top_k, method):
         if method not in self.methods:
             raise ValueError(f"Недоступный метод: {method}")
+
+        if method in HYBRID_METHODS:
+            return hybrid_search(
+                question,
+                top_k,
+                method,
+                self.hybrid_config,
+                self.search,
+                self._load_parents
+            )
 
         if method == "bm25":
             tokens = self.bm25.tokenizer(question)
@@ -431,7 +512,7 @@ class OpenSearchEngine(RetrievalEngine):
 
             metadata[method] = meta
 
-        self.methods = list(self.configured_methods)
+        self._refresh_methods(self.configured_methods)
 
         return IndexStats(
             metadata["bm25"]["documents_count"],

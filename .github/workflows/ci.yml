@@ -30,6 +30,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      cloud_dev200:
+        description: Run the three-model dev200 benchmark on the local runner (up to 80 RUB)
+        type: boolean
+        default: false
 
 # Каждый мерж проверяется отдельно: новый запуск не отменяет предыдущий, а ждёт его
 concurrency:
@@ -40,7 +45,14 @@ permissions:
   contents: read
 
 jobs:
+  cloud-dev200:
+    if: github.ref == 'refs/heads/AlexR_Branch' && github.event_name == 'workflow_dispatch' && inputs.cloud_dev200
+    uses: ./.github/workflows/cloud-dev200.yml
+    secrets:
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+
   gateway:
+    if: ${{ !(github.ref == 'refs/heads/AlexR_Branch' && github.event_name == 'workflow_dispatch' && inputs.cloud_dev200) }}
     name: Gateway (.NET + React)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -67,6 +79,7 @@ jobs:
         run: npm run build
 
   services:
+    if: ${{ !(github.ref == 'refs/heads/AlexR_Branch' && github.event_name == 'workflow_dispatch' && inputs.cloud_dev200) }}
     name: Сервис ${{ matrix.service }} (pytest)
     runs-on: ubuntu-latest
     timeout-minutes: 20

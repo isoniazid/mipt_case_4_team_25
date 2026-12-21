@@ -54,6 +54,25 @@ def test_sentences_from_different_sections_with_other_end_punctuation_demo_15():
     assert result.status == "answered"
 
 
+def test_shared_prefix_does_not_consume_words_from_the_next_excerpt():
+    original = ("Возмещаются расходы на питание. Проезд до аэропорта оплачивается отдельно. "
+                "Проезд до гостиницы бесплатный.")
+    quote = "Возмещаются расходы на питание. Проезд до гостиницы бесплатный."
+    assert locate_quote(quote, original, len(original)) == [
+        "Возмещаются расходы на питание", "Проезд до гостиницы бесплатный",
+    ]
+
+
+def test_table_text_can_be_cited_in_order_without_filling_gaps():
+    original = ("Допускается продление на срок не рассмотрения\n"
+                "персональных идентификации более 5 рабочих дней с направлением уведомления.")
+    literal = "Допускается продление на срок не более 5 рабочих дней"
+    assert locate_quote(literal, original, len(original)) == [
+        "Допускается продление на срок не", "более 5 рабочих дней",
+    ]
+    assert locate_quote(literal.replace("более", "менее"), original, len(original)) is None
+
+
 @pytest.mark.parametrize("quote", [
     # выдуманное слово посередине
     "Суточные и предельные расходы на питание возмещаются по следующим нормам",
@@ -72,6 +91,17 @@ def test_fabricated_or_scattered_quote_is_rejected(quote):
 def test_number_must_be_in_found_excerpts():
     with pytest.raises(LlmError, match="Числа в ответе"):
         verify(answered("Суточные в Москве — 2500 рублей [1].", TABLE_QUOTE), VISIBLE, "m")
+
+
+def test_time_format_requires_explicit_cited_clock_times():
+    quote = "Перерыв установлен в период с 12-00 до 15-30 часов."
+    answer = "Перерыв с 12:00 до 15:30 [1]."
+    assert verify(answered(answer, quote), {1: (quote, len(quote))}, "m").status == "answered"
+    with pytest.raises(LlmError, match="Числа"):
+        verify(answered(answer.replace("15:30", "15:31"), quote), {1: (quote, len(quote))}, "m")
+    other_unit = quote.replace("часов", "рублей")
+    with pytest.raises(LlmError, match="Числа"):
+        verify(answered(answer, other_unit), {1: (other_unit, len(other_unit))}, "m")
 
 
 def test_quote_beyond_visible_part_is_rejected():

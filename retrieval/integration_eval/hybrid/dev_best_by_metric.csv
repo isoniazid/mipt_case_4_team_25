@@ -1,0 +1,19 @@
+method,metric,best_value,configurations,config_ids
+RRF,hit_rate@1,0.86,2,RRF_depth=50_k=10_alpha=None; RRF_depth=100_k=10_alpha=None
+RRF,hit_rate@3,0.95,3,RRF_depth=50_k=40_alpha=None; RRF_depth=50_k=60_alpha=None; RRF_depth=50_k=100_alpha=None
+RRF,hit_rate@5,0.98,1,RRF_depth=100_k=40_alpha=None
+RRF,hit_rate@10,0.995,1,RRF_depth=100_k=20_alpha=None
+RRF,recall@5,0.9583333333333333,1,RRF_depth=100_k=40_alpha=None
+RRF,recall@10,0.9891666666666665,1,RRF_depth=100_k=20_alpha=None
+RRF,mrr@10,0.906422619047619,1,RRF_depth=100_k=10_alpha=None
+RRF,ndcg@5,0.9062723608015607,1,RRF_depth=100_k=10_alpha=None
+RRF,text_evidence_recall@5,0.8766666666666667,1,RRF_depth=100_k=10_alpha=None
+Weighted Fusion,hit_rate@1,0.875,1,Weighted Fusion_depth=100_k=None_alpha=0.7
+Weighted Fusion,hit_rate@3,0.965,4,Weighted Fusion_depth=50_k=None_alpha=0.7; Weighted Fusion_depth=50_k=None_alpha=0.8; Weighted Fusion_depth=100_k=None_alpha=0.7; Weighted Fusion_depth=100_k=None_alpha=0.8
+Weighted Fusion,hit_rate@5,0.98,6,Weighted Fusion_depth=20_k=None_alpha=0.6; Weighted Fusion_depth=50_k=None_alpha=0.5; Weighted Fusion_depth=50_k=None_alpha=0.6; Weighted Fusion_depth=100_k=None_alpha=0.5; Weighted Fusion_depth=100_k=None_alpha=0.6; Weighted Fusion_depth=100_k=None_alpha=0.7
+Weighted Fusion,hit_rate@10,0.99,4,Weighted Fusion_depth=100_k=None_alpha=0.4; Weighted Fusion_depth=100_k=None_alpha=0.5; Weighted Fusion_depth=100_k=None_alpha=0.6; Weighted Fusion_depth=100_k=None_alpha=0.7
+Weighted Fusion,recall@5,0.9633333333333333,1,Weighted Fusion_depth=100_k=None_alpha=0.7
+Weighted Fusion,recall@10,0.9816666666666666,1,Weighted Fusion_depth=100_k=None_alpha=0.5
+Weighted Fusion,mrr@10,0.9195555555555557,1,Weighted Fusion_depth=100_k=None_alpha=0.7
+Weighted Fusion,ndcg@5,0.9221310949988687,1,Weighted Fusion_depth=100_k=None_alpha=0.7
+Weighted Fusion,text_evidence_recall@5,0.8941666666666667,1,Weighted Fusion_depth=100_k=None_alpha=0.6

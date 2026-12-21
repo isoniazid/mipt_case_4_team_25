@@ -1,0 +1,5 @@
+method,matching_rankings,total_rankings,max_score_diff_matching
+BM25,200,200,0.0
+E5,200,200,0.0
+RRF,200,200,0.0
+Weighted Fusion,200,200,0.0

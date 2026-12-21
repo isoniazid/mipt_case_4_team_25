@@ -1,0 +1,9 @@
+retrieval:
+  hybrid:
+    source_top_k: 200
+    rrf:
+      depth: 100
+      k: 10
+    weighted_fusion:
+      depth: 125
+      alpha: 0.6
