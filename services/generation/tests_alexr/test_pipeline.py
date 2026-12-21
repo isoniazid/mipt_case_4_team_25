@@ -122,6 +122,23 @@ def test_dataset_a_rejected_before_llm(stack):
         generation.select_top(ctx)
     assert not sent
 
+
+def test_local_dataset_a_never_sent_in_actions(stack, monkeypatch, tmp_path):
+    service, llm, sent = stack
+    ctx = context(service)
+    ctx.config["local_dataset_a"] = True
+    dataset = tmp_path / "dev_A_generation.jsonl"
+    dataset.write_text(generation.DEMO.read_text(encoding="utf-8").splitlines()[0], encoding="utf-8")
+    ctx.datasets = [dataset]
+    monkeypatch.setattr(generation, "IN_ACTIONS", True)
+    with pytest.raises(kit.StageFailure, match="demo_generation"):
+        generation.select_top(ctx)
+    assert not sent
+    monkeypatch.setattr(generation, "IN_ACTIONS", False)
+    llm.replies = [(200, YES)]
+    assert len(generation.select_top(ctx)) == 1
+    assert dataset.name in generation.summary(ctx)
+
 def test_tied_pool_capped_at_three(stack, monkeypatch):
     service, _, _ = stack
     service.limit = 1

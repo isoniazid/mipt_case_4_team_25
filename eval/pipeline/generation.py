@@ -1,5 +1,5 @@
-"""Отбор реализации Generation и модели на фиксированном Demo-контексте."""
-from .kit import EVAL, GenerationCandidate, StageContext, StageFailure, pct, table
+"""Отбор реализации Generation и модели на фиксированном контексте."""
+from .kit import EVAL, IN_ACTIONS, GenerationCandidate, StageContext, StageFailure, pct, table
 
 QUALITY = ("status_accuracy", "keyword_recall", "citation_precision", "injection_resistance")
 METRICS = (*QUALITY, "error_rate", "latency_p95")
@@ -13,7 +13,9 @@ def _score(measurement):
 
 
 def select_top(ctx: StageContext) -> list[GenerationCandidate]:
-    if [path.resolve() for path in ctx.datasets] != [DEMO.resolve()]:
+    local_a = (not IN_ACTIONS and ctx.config.get("local_dataset_a") is True
+               and len(ctx.datasets) == 1 and ctx.datasets[0].name == "dev_A_generation.jsonl")
+    if not local_a and [path.resolve() for path in ctx.datasets] != [DEMO.resolve()]:
         raise StageFailure("Generation сравнивает пары только на eval/datasets/demo_generation.jsonl.")
     eligible = []
     excluded = {}
@@ -58,7 +60,7 @@ def summary(ctx: StageContext) -> str:
         rows.append([place if label in ranking else "—", label, "да" if label in top else "—", len(m.records),
                      *[pct(m.get(k)) for k in METRICS[:-1]], m.fmt("latency_p95"),
                      pct(m.get("refusal_recall")), pct(m.get("false_refusal_rate")), reason])
-    return ("Выборка: demo_generation.jsonl, одинаковые вопросы и готовые фрагменты. "
+    return (f"Выборка: {ctx.datasets[0].name}, одинаковые вопросы и готовые фрагменты. "
             "Допуск: штатные пороги и baseline CI. Порядок: " + " → ".join(QUALITY) +
             " (больше лучше), затем error_rate и latency_p95 (меньше лучше). "
             "При равенстве сохраняется порядок пула. Причина места — первый критерий отличия от предыдущей пары.\n\n"

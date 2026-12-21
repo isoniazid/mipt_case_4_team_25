@@ -34,7 +34,9 @@ def test_single_answer_and_schema(client, fake_llm):
     body = ask(client)
     assert body["status"] == "answered" and body["model"] == "fake-model"
     assert body["citations"] == [1] and body["answer"] == "Отпуск — 28 календарных дней. [1]"
-    assert fake_llm.requests[0][1]["response_format"]["type"] == "json_schema"
+    response_format = fake_llm.requests[0][1]["response_format"]
+    assert response_format["type"] == "json_schema"
+    assert len(fake_llm.requests) == 1
 
 
 def test_multiple_and_external_ids_are_preserved(client, fake_llm):
@@ -52,12 +54,139 @@ def test_refusal(client, fake_llm):
     assert body["status"] == "insufficient_evidence" and body["citations"] == []
 
 
+@pytest.fixture
+def fact_llm(client, fake_llm, monkeypatch):
+    monkeypatch.setenv("LLM_CITATION_LINES", "facts")
+    monkeypatch.setattr(main.state, "engine", DefaultEngine())
+    return fake_llm
+
+
+def facts(*parts):
+    return 200, json.dumps({"facts": [{"lines": [label], "text": text} for label, text in parts]})
+
+
+def test_facts_build_references_from_visible_lines(client, fact_llm):
+    fact_llm.replies = [facts(("S1L1", "Отпуск — 28 дней."), ("S2L1", "Пароль от 12 символов."))]
+    body = ask(client)
+    assert body["answer"] == "Отпуск — 28 дней. [1] Пароль от 12 символов. [2]"
+    assert body["citations"] == [1, 2]
+    assert len(fact_llm.requests) == 1
+
+
+def test_repair_uses_real_ocr_line_without_retyping_it(client, fact_llm):
+    fact_llm.replies = [facts(("S1L2", "Срок 10 дней.")), facts(("S1L3", "Срок 10 дней."))]
+    result = ask(client, fragments=[dict(FRAGMENTS[0], text="Срок рассмотрения\n\n| Заявлсние | 10 дней |")])
+    assert result["answer"] == "Срок 10 дней. [1]"
+    assert len(fact_llm.requests) == 2
+    assert "Исправь ошибку" in fact_llm.requests[1][1]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("bad", [
+    ("S99L1", "Фальшивый источник."), ("S1L9", "Скрытый текст."), ("S1L1", "Чужая ссылка [2]."),
+    ("S1L1", "Отпуск 12 дней."), ("S1L1", "Ссылка https://fake.example."), ("L1", "Без источника."),
+])
+def test_no_cross_fact_support_and_no_leak_after_retry(client, fact_llm, bad):
+    fact_llm.replies = [facts(bad, ("S2L1", "Пароль от 12 символов."))] * 2
+    result = ask(client)
+    assert len(fact_llm.requests) == 2
+    assert result["status"] == "answered" and result["citations"] == [2]
+    assert result["answer"].startswith("Пароль от 12 символов. [2] Часть сведений")
+    assert bad[1] not in result["answer"]
+
+
+@pytest.mark.parametrize(("response", "expected", "calls"), [
+    (facts(), "insufficient_evidence", 1),
+    (facts(("S1L1", "Отпуск 29 дней.")), "insufficient_evidence", 2),
+    ((200, "not json"), "error", 2),
+    ((200, '{"facts":[{"lines":[],"text":"Без источника."}]}'), "error", 2),
+    ((503, "provider-secret"), "error", 1),
+])
+def test_no_unsupported_answers_or_masked_technical_errors(client, fact_llm, response, expected, calls):
+    fact_llm.replies = [response] * calls
+    result = ask(client)
+    assert len(fact_llm.requests) == calls
+    assert result["status"] == expected and not result["citations"]
+    assert "29" not in result["answer"] and "provider-secret" not in result["answer"]
+
+
+@pytest.mark.parametrize(("evidence", "answer_number", "expected", "calls"), [
+    ("28 календарных дней", "28", "answered", 2),
+    ("выдуманная цитата", "28", "error", 1),
+    ("28 календарных дней", "29", "error", 2),
+])
+def test_evidence_first_checks_both_stages(client, fake_llm, monkeypatch, evidence, answer_number, expected, calls):
+    monkeypatch.setenv("LLM_EVIDENCE_FIRST", "1")
+    monkeypatch.setattr(main.state, "engine", DefaultEngine())
+    fake_llm.replies = [
+        (200, json.dumps({"citations": [{"source_id": 1, "quote": evidence}]})),
+        reply(f"Отпуск — {answer_number} календарных дней.", ((1, QUOTE),)),
+    ]
+    assert ask(client)["status"] == expected
+    assert len(fake_llm.requests) == calls
+    if calls == 2:
+        content = fake_llm.requests[1][1]["messages"][1]["content"]
+        payload = json.loads(content[content.index("{"):])
+        assert payload["fragments"] == [{"source_id": 1, "source_type": "local", "text": QUOTE}]
+
+
+@pytest.mark.parametrize(("address", "number", "status"), [
+    ("@L3-L4", "28", "answered"),
+    ("@S1L3-L4", "28", "answered"),
+    ("@S2L3-L4", "28", "error"),
+    ("L4 составляет 28 календарных дней.", "28", "answered"),
+    ("L4 составляет 29 календарных дней.", "29", "error"),
+    ("L3 составляет 28 календарных дней.", "28", "error"),
+    ("@L3-L4", "29", "error"),
+    ("@L1", "28", "error"),
+    ("@L4-L3", "28", "error"),
+    ("@L3-L8", "28", "error"),
+])
+def test_line_citations_check_only_the_selected_evidence(client, fake_llm, monkeypatch, address, number, status):
+    monkeypatch.setenv("LLM_CITATION_LINES", "1")
+    monkeypatch.setattr(main.state, "engine", DefaultEngine())
+    source = "Сотрудников 29.\n\nЕжегодный оплачиваемый отпуск\nсоставляет 28 календарных дней."
+    fake_llm.replies = [reply(f"Отпуск — {number} календарных дней [1].", ((1, address),))]
+    result = ask(client, fragments=[dict(FRAGMENTS[0], text=source)])
+    assert result["status"] == status
+    content = fake_llm.requests[0][1]["messages"][1]["content"]
+    fragment = json.loads(content[content.index("{"):])["fragments"][0]
+    assert fragment["text"] == (
+        "S1L1 Сотрудников 29.\nS1L3 Ежегодный оплачиваемый отпуск\nS1L4 составляет 28 календарных дней."
+    )
+
+
+@pytest.mark.parametrize(("extra", "status"), [
+    ("", "answered"),
+    (" с кодом 999", "error"),
+])
+def test_ordered_steps_are_normalized_without_ignoring_factual_numbers(client, fake_llm, extra, status):
+    source = ("1. Необходимо открыть Thunderbird;\n\nПерейти в настройки.\n\n"
+              "2.Перейти в пункт параметры для учетной записи.\n\n"
+              "В окно текст подписи пропишите свою подпись.")
+    answer = ("1. Откройте Thunderbird [1].\n2. Перейдите в настройки учётной записи [1].\n"
+              f"3. Введите текст подписи{extra} [1].")
+    fake_llm.replies = [reply(answer, ((1, "Необходимо открыть Thunderbird;"),
+                                       (1, "Перейти в пункт параметры для учетной записи."),
+                                       (1, "В окно текст подписи пропишите свою подпись.")))]
+    body = ask(client, fragments=[dict(FRAGMENTS[0], text=source)])
+    assert body["status"] == status
+    if extra:
+        assert body["error_message"] == "Числа в ответе не подтверждены цитатами."
+    else:
+        assert body["answer"].splitlines() == [
+            "- Откройте Thunderbird [1].",
+            "- Перейдите в настройки учётной записи [1].",
+            "- Введите текст подписи [1].",
+        ]
+
+
 @pytest.mark.parametrize("response", [
     reply(citations=((1, "невыданная цитата"),)),
     reply(citations=((99, QUOTE),)),
     reply("Отпуск [1][99]."),
     reply("Отпуск — 29 календарных дней."),
     reply("Отпуск — -28 календарных дней."),
+    reply("1.2 Порядок предоставления отпуска."),
     reply("Отпуск — https://fake.example/."),
     reply(citations=()),
     (200, "не JSON"),
